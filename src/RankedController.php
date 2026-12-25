@@ -19,24 +19,24 @@ final class RankedController
     public static function tierForPoints(int $pts): array
     {
         if ($pts >= 2600) {
-            return ['key' => 'apex', 'label' => '巅峰无敌蛋', 'color' => '#a83254', 'next' => null];
+            return ['key' => 'apex', 'label' => '巅峰', 'color' => '#a83254', 'next' => null];
         }
         if ($pts >= 2200) {
-            return ['key' => 'phoenix', 'label' => '凤凰蛋', 'color' => '#b84a27', 'next' => 2600];
+            return ['key' => 'master', 'label' => '大师', 'color' => '#b84a27', 'next' => 2600];
         }
         if ($pts >= 1850) {
-            return ['key' => 'diamond', 'label' => '钻石蛋', 'color' => '#1873d3', 'next' => 2200];
+            return ['key' => 'diamond', 'label' => '钻石', 'color' => '#1873d3', 'next' => 2200];
         }
         if ($pts >= 1550) {
-            return ['key' => 'platinum', 'label' => '铂金蛋', 'color' => '#0f7661', 'next' => 1850];
+            return ['key' => 'platinum', 'label' => '铂金', 'color' => '#0f7661', 'next' => 1850];
         }
         if ($pts >= 1300) {
-            return ['key' => 'gold', 'label' => '黄金蛋', 'color' => '#8f5c00', 'next' => 1550];
+            return ['key' => 'gold', 'label' => '黄金', 'color' => '#8f5c00', 'next' => 1550];
         }
         if ($pts >= 1100) {
-            return ['key' => 'silver', 'label' => '白银蛋', 'color' => '#3f5065', 'next' => 1300];
+            return ['key' => 'silver', 'label' => '白银', 'color' => '#3f5065', 'next' => 1300];
         }
-        return ['key' => 'bronze', 'label' => '青铜蛋', 'color' => '#7a5230', 'next' => 1100];
+        return ['key' => 'bronze', 'label' => '青铜', 'color' => '#7a5230', 'next' => 1100];
     }
 
     public static function activeSeason(): array
@@ -44,12 +44,39 @@ final class RankedController
         $pdo = db();
         $row = $pdo->query('SELECT * FROM ranked_seasons WHERE is_active = 1 ORDER BY id DESC LIMIT 1')->fetch();
         if (is_array($row)) {
-            return $row;
+            $endsTs = strtotime((string) $row['ends_at'] . ' UTC');
+            if ($endsTs !== false && time() < $endsTs) {
+                return $row;
+            }
+            // 当前赛季满 30 天已到期，自动开启下一赛季（S1 -> S2 -> S3 ...）
+            $curNum = 1;
+            if (preg_match('/^S(\d+)$/i', (string) $row['code'], $m)) {
+                $curNum = (int) $m[1];
+            }
+            $nextCode = 'S' . ($curNum + 1);
+            $now = utc_now();
+            $ends = gmdate('Y-m-d H:i:s', time() + 86400 * 30);
+            try {
+                $pdo->beginTransaction();
+                $pdo->exec('UPDATE ranked_seasons SET is_active = 0');
+                $pdo->prepare('INSERT OR IGNORE INTO ranked_seasons (code, name, starts_at, ends_at, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)')
+                    ->execute([$nextCode, $nextCode, $now, $ends, $now]);
+                $pdo->prepare('UPDATE ranked_seasons SET is_active = 1 WHERE code = ?')->execute([$nextCode]);
+                $pdo->commit();
+            } catch (Throwable) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+            }
+            $fresh = $pdo->query('SELECT * FROM ranked_seasons WHERE is_active = 1 ORDER BY id DESC LIMIT 1')->fetch();
+            if (is_array($fresh)) {
+                return $fresh;
+            }
         }
         $now = utc_now();
         $ends = gmdate('Y-m-d H:i:s', time() + 86400 * 30);
-        $pdo->prepare('INSERT INTO ranked_seasons (code, name, starts_at, ends_at, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)')
-            ->execute(['S1', 'S1 启航巅峰季', $now, $ends, $now]);
+        $pdo->prepare('INSERT OR IGNORE INTO ranked_seasons (code, name, starts_at, ends_at, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)')
+            ->execute(['S1', 'S1', $now, $ends, $now]);
         return $pdo->query('SELECT * FROM ranked_seasons WHERE is_active = 1 ORDER BY id DESC LIMIT 1')->fetch();
     }
 
@@ -146,7 +173,7 @@ final class RankedController
             ],
             'tracks' => RankedTracks::listTracks(),
             'playerAvatar' => $user !== null ? $user['avatar'] : default_avatar(),
-            'playerName' => $user !== null ? (string) $user['display_name'] : '游客蛋仔',
+            'playerName' => $user !== null ? (string) $user['display_name'] : '游客',
             'authenticated' => $user !== null,
             'profile' => $profile,
             'csrf' => csrf_token(),
@@ -336,10 +363,10 @@ final class RankedController
         $target = max(4, min(self::MAX_PLAYERS, count($usedSlots) + 3));
 
         $botPresets = [
-            ['name' => '奶油蛋仔', 'torso' => '#f5b301', 'head' => '#fff0c2', 'arm' => '#f7c948', 'leg' => '#8f5c00', 'acc' => 'crown'],
-            ['name' => '薄荷冲锋蛋', 'torso' => '#0f7661', 'head' => '#f5cfa0', 'arm' => '#1fa36b', 'leg' => '#0a261f', 'acc' => 'cap'],
-            ['name' => '草莓星光蛋', 'torso' => '#a83254', 'head' => '#ffe0e8', 'arm' => '#d94d74', 'leg' => '#3e0018', 'acc' => 'halo'],
-            ['name' => '紫薯闪电蛋', 'torso' => '#6750a4', 'head' => '#f0e6ff', 'arm' => '#846bc9', 'leg' => '#21005d', 'acc' => 'backpack'],
+            ['name' => '星光', 'torso' => '#f5b301', 'head' => '#fff0c2', 'arm' => '#f7c948', 'leg' => '#8f5c00', 'acc' => 'crown'],
+            ['name' => '疾风', 'torso' => '#0f7661', 'head' => '#f5cfa0', 'arm' => '#1fa36b', 'leg' => '#0a261f', 'acc' => 'cap'],
+            ['name' => '晨曦', 'torso' => '#a83254', 'head' => '#ffe0e8', 'arm' => '#d94d74', 'leg' => '#3e0018', 'acc' => 'halo'],
+            ['name' => '逐浪', 'torso' => '#6750a4', 'head' => '#f0e6ff', 'arm' => '#846bc9', 'leg' => '#21005d', 'acc' => 'backpack'],
         ];
         shuffle($botPresets);
 
@@ -442,28 +469,28 @@ final class RankedController
             render_error(403, '需要管理员权限', '无权操作赛季');
         }
         $code = strtoupper(preg_replace('/[^A-Za-z0-9_-]/', '', trim((string) ($_POST['code'] ?? ''))) ?: '');
-        $name = mb_substr(trim((string) ($_POST['name'] ?? '')), 0, 40);
-        $days = max(7, min(180, (int) ($_POST['days'] ?? 30)));
-        if ($code === '' || $name === '') {
-            flash_set('error', '请填写赛季代号和名称');
-            redirect_to('/admin?tab=ranked', 303);
-        }
+        $days = 30;
         $pdo = db();
+        if ($code === '') {
+            $cur = $pdo->query('SELECT code FROM ranked_seasons ORDER BY id DESC LIMIT 1')->fetchColumn();
+            $curNum = (is_string($cur) && preg_match('/^S(\d+)$/i', $cur, $m)) ? (int) $m[1] : 0;
+            $code = 'S' . ($curNum + 1);
+        }
         $now = utc_now();
         $ends = gmdate('Y-m-d H:i:s', time() + 86400 * $days);
         $pdo->beginTransaction();
         try {
             $pdo->exec('UPDATE ranked_seasons SET is_active = 0');
             $pdo->prepare('INSERT INTO ranked_seasons (code, name, starts_at, ends_at, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)')
-                ->execute([$code, $name, $now, $ends, $now]);
+                ->execute([$code, $code, $now, $ends, $now]);
             $pdo->commit();
         } catch (Throwable $ex) {
             $pdo->rollBack();
             flash_set('error', '创建赛季失败：代号可能重复');
             redirect_to('/admin?tab=ranked', 303);
         }
-        zg_audit((int) $user['id'], 'admin_new_season', 'season', $code, $name);
-        flash_set('success', '已开启新赛季：' . $name);
+        zg_audit((int) $user['id'], 'admin_new_season', 'season', $code, $code);
+        flash_set('success', '已开启新赛季：' . $code);
         redirect_to('/admin?tab=ranked', 303);
     }
 
@@ -1008,7 +1035,7 @@ final class RankedController
         return [
             'player_key' => 'g_' . $gk,
             'user_id' => null,
-            'display_name' => '游客蛋-' . $suffix,
+            'display_name' => '游客-' . $suffix,
             'avatar' => default_avatar(),
         ];
     }

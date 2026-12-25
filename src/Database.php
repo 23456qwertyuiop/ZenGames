@@ -57,14 +57,16 @@ final class ZenGamesDatabase
     private static function seedActiveSeason(PDO $pdo): void
     {
         $cnt = (int) $pdo->query('SELECT COUNT(*) FROM ranked_seasons')->fetchColumn();
-        if ($cnt > 0) {
+        if ($cnt === 0) {
+            $now = utc_now();
+            $ends = gmdate('Y-m-d H:i:s', time() + 86400 * 30);
+            $pdo->prepare(
+                'INSERT INTO ranked_seasons (code, name, starts_at, ends_at, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)'
+            )->execute(['S1', 'S1', $now, $ends, $now]);
             return;
         }
-        $now = utc_now();
-        $ends = gmdate('Y-m-d H:i:s', time() + 86400 * 30);
-        $pdo->prepare(
-            'INSERT INTO ranked_seasons (code, name, starts_at, ends_at, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)'
-        )->execute(['S1', 'S1 启航巅峰季', $now, $ends, $now]);
+        // 将历史中文赛季名统一规范为纯代号（如 S1）
+        $pdo->exec('UPDATE ranked_seasons SET name = code WHERE name != code');
     }
 
     private static function seedOfficialShowcase(PDO $pdo): void

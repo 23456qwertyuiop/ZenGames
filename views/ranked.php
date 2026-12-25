@@ -17,8 +17,7 @@ $nextPts = $tier['next'] ?? null;
   <div id="rk-lobby-shell" class="rk-lobby-shell">
     <div class="rk-season-bar">
       <div class="rk-season-left">
-        <span class="badge badge-mode"><?= e($season['code']) ?></span>
-        <h1 class="page-h1"><?= e($season['name']) ?></h1>
+        <h1 class="page-h1">巅峰赛 <?= e($season['code']) ?></h1>
         <span class="meta-pill">剩余 <?= (int) $daysLeft ?> 天</span>
         <span class="meta-pill"><span class="live-dot"></span><?= (int) $onlineRacers ?> 人在赛</span>
       </div>
