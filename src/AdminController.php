@@ -19,7 +19,7 @@ final class AdminController
     {
         $admin = self::requireAdmin();
         $tab = (string) ($_GET['tab'] ?? 'queue');
-        if (!in_array($tab, ['queue', 'games', 'users', 'databases', 'logs'], true)) {
+        if (!in_array($tab, ['queue', 'games', 'users', 'databases', 'ranked', 'logs'], true)) {
             $tab = 'queue';
         }
 
@@ -45,6 +45,7 @@ final class AdminController
         $allGames = [];
         $allUsers = [];
         $dbSummary = [];
+        $seasons = [];
         $auditLogs = [];
 
         if ($tab === 'games') {
@@ -71,6 +72,13 @@ final class AdminController
             foreach ($dbSummary as &$row) {
                 $row['used_bytes'] = GameService::dbUsageBytes((int) $row['id']);
             }
+        } elseif ($tab === 'ranked') {
+            $seasons = $pdo->query(
+                'SELECT s.*,
+                        (SELECT COUNT(*) FROM ranked_matches m WHERE m.season_id = s.id) AS match_cnt,
+                        (SELECT COUNT(*) FROM ranked_profiles p WHERE p.season_id = s.id AND p.matches_played > 0) AS player_cnt
+                 FROM ranked_seasons s ORDER BY s.id DESC LIMIT 20'
+            )->fetchAll();
         } elseif ($tab === 'logs') {
             $auditLogs = $pdo->query(
                 'SELECT a.*, u.display_name AS actor_name
@@ -88,6 +96,7 @@ final class AdminController
             'allGames' => $allGames,
             'allUsers' => $allUsers,
             'dbSummary' => $dbSummary,
+            'seasons' => $seasons,
             'auditLogs' => $auditLogs,
             'nav' => 'admin',
         ]);

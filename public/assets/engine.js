@@ -57,6 +57,22 @@ export class ZenAudio {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
       osc.start(now);
       osc.stop(now + 0.25);
+    } else if (name === 'roll') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.exponentialRampToValueAtTime(760, now + 0.16);
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.start(now);
+      osc.stop(now + 0.21);
+    } else if (name === 'boost') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.exponentialRampToValueAtTime(1320, now + 0.18);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.start(now);
+      osc.stop(now + 0.23);
     } else if (name === 'hit') {
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(190, now);
@@ -189,7 +205,7 @@ function coerceArg(s) {
 }
 
 // ============================================================================
-// 统一 3D 角色模型构造（ZenAvatar — Roblox 风格模块化关节人形）
+// 精致圆润 3D 角色模型构造（ZenAvatar v2 — 圆润蛋仔风 + 关节动画 + 地面投影）
 // ============================================================================
 export function buildZenAvatar3D(colors = {}) {
   const c = Object.assign({
@@ -202,81 +218,157 @@ export function buildZenAvatar3D(colors = {}) {
   }, colors);
 
   const root = new THREE.Group();
-  const mat = (hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.45, metalness: 0.08 });
+  const bodyPivot = new THREE.Group();
+  bodyPivot.position.set(0, 0.96, 0);
+  root.add(bodyPivot);
 
-  // 腿部（含关节 pivot 方便走路摆动）
-  const legGeo = new THREE.BoxGeometry(0.32, 0.72, 0.34);
-  const legLGroup = new THREE.Group();
-  legLGroup.position.set(-0.2, 0.72, 0);
-  const legL = new THREE.Mesh(legGeo, mat(c.legColor));
-  legL.position.y = -0.36;
-  legL.castShadow = true;
-  legLGroup.add(legL);
+  const mat = (hex, rough = 0.34, metal = 0.08) => new THREE.MeshStandardMaterial({
+    color: hex,
+    roughness: rough,
+    metalness: metal,
+  });
 
-  const legRGroup = new THREE.Group();
-  legRGroup.position.set(0.2, 0.72, 0);
-  const legR = new THREE.Mesh(legGeo, mat(c.legColor));
-  legR.position.y = -0.36;
-  legR.castShadow = true;
-  legRGroup.add(legR);
+  // 柔和地面接触阴影圆盘
+  const shadowDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(0.56, 20),
+    new THREE.MeshBasicMaterial({ color: '#141c24', transparent: true, opacity: 0.24, depthWrite: false })
+  );
+  shadowDisc.rotation.x = -Math.PI / 2;
+  shadowDisc.position.y = 0.03;
+  root.add(shadowDisc);
 
-  // 躯干
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.86, 0.46), mat(c.torsoColor));
-  torso.position.y = 1.15;
+  // 圆润胶囊腿部 + 可爱运动鞋
+  const legGeo = new THREE.CapsuleGeometry(0.145, 0.22, 6, 12);
+  const shoeGeo = new THREE.SphereGeometry(0.18, 12, 10);
+  const soleMat = mat('#ffffff', 0.45, 0.05);
+
+  const makeLeg = (xOff) => {
+    const grp = new THREE.Group();
+    grp.position.set(xOff, -0.34, 0);
+    const leg = new THREE.Mesh(legGeo, mat(c.legColor, 0.38));
+    leg.position.y = -0.22;
+    leg.castShadow = true;
+    const shoe = new THREE.Mesh(shoeGeo, mat(c.torsoColor, 0.3));
+    shoe.scale.set(0.95, 0.65, 1.32);
+    shoe.position.set(0, -0.46, -0.06);
+    shoe.castShadow = true;
+    const sole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.06, 12), soleMat);
+    sole.position.set(0, -0.55, -0.04);
+    grp.add(leg, shoe, sole);
+    return grp;
+  };
+  const legLGroup = makeLeg(-0.21);
+  const legRGroup = makeLeg(0.21);
+
+  // 圆润蛋形胶囊躯干 + 胸徽 + 腰带
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.43, 0.34, 10, 22), mat(c.torsoColor, 0.3, 0.1));
+  torso.position.y = 0.08;
+  torso.scale.set(1.06, 1.0, 0.96);
   torso.castShadow = true;
 
-  // 双臂
-  const armGeo = new THREE.BoxGeometry(0.26, 0.76, 0.28);
-  const armLGroup = new THREE.Group();
-  armLGroup.position.set(-0.56, 1.52, 0);
-  const armL = new THREE.Mesh(armGeo, mat(c.armColor));
-  armL.position.y = -0.34;
-  armL.castShadow = true;
-  armLGroup.add(armL);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 14), mat('#ffffff', 0.4, 0.05));
+  belly.scale.set(1.0, 1.05, 0.42);
+  belly.position.set(0, 0.05, -0.35);
 
-  const armRGroup = new THREE.Group();
-  armRGroup.position.set(0.56, 1.52, 0);
-  const armR = new THREE.Mesh(armGeo, mat(c.armColor));
-  armR.position.y = -0.34;
-  armR.castShadow = true;
-  armRGroup.add(armR);
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.045, 8, 24), mat(c.legColor, 0.35, 0.15));
+  belt.rotation.x = Math.PI / 2;
+  belt.position.y = -0.18;
 
-  // 头部 + 面镜
+  // 圆润胶囊双臂 + 手套球
+  const armGeo = new THREE.CapsuleGeometry(0.115, 0.3, 6, 12);
+  const handGeo = new THREE.SphereGeometry(0.13, 12, 10);
+  const makeArm = (xOff, zTilt) => {
+    const grp = new THREE.Group();
+    grp.position.set(xOff, 0.36, 0);
+    grp.rotation.z = zTilt;
+    const arm = new THREE.Mesh(armGeo, mat(c.armColor, 0.34));
+    arm.position.y = -0.22;
+    arm.castShadow = true;
+    const hand = new THREE.Mesh(handGeo, mat('#ffffff', 0.35));
+    hand.position.y = -0.44;
+    hand.castShadow = true;
+    grp.add(arm, hand);
+    return grp;
+  };
+  const armLGroup = makeArm(-0.54, 0.18);
+  const armRGroup = makeArm(0.54, -0.18);
+
+  // 精致圆润头部 + 灵动双眼 + 高光 + 腮红 + 护目镜带
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.88, 0);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.58, 0.6), mat(c.headColor));
+  headGroup.position.set(0, 0.82, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.44, 24, 20), mat(c.headColor, 0.32, 0.04));
+  head.scale.set(1.08, 0.98, 1.02);
   head.castShadow = true;
   headGroup.add(head);
 
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.08), mat(c.visorColor));
-  visor.position.set(0, 0.04, -0.29);
-  headGroup.add(visor);
+  // 双眼 + 高光白点
+  const eyeMat = new THREE.MeshStandardMaterial({ color: c.visorColor, roughness: 0.12, metalness: 0.3 });
+  const shineMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  const cheekMat = new THREE.MeshBasicMaterial({ color: '#ff8da1', transparent: true, opacity: 0.55 });
+  [-0.15, 0.15].forEach((ex) => {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), eyeMat);
+    eye.scale.set(0.9, 1.15, 0.6);
+    eye.position.set(ex, 0.03, -0.41);
+    const shine = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), shineMat);
+    shine.position.set(ex - 0.02, 0.06, -0.45);
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8), cheekMat);
+    cheek.scale.set(1.2, 0.7, 0.35);
+    cheek.position.set(ex * 1.75, -0.07, -0.37);
+    headGroup.add(eye, shine, cheek);
+  });
 
-  // 头饰/饰品
+  // 额头运动镜框装饰带
+  const headband = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.045, 8, 24), mat(c.visorColor, 0.25, 0.2));
+  headband.rotation.x = Math.PI / 2;
+  headband.position.set(0, 0.17, 0);
+  headGroup.add(headband);
+
+  // 精致饰品
   if (c.accessory === 'cap') {
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.68), mat(c.torsoColor));
-    cap.position.set(0, 0.34, 0);
-    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.06, 0.32), mat(c.torsoColor));
-    brim.position.set(0, 0.26, -0.38);
-    headGroup.add(cap, brim);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.455, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), mat(c.torsoColor, 0.32));
+    dome.position.set(0, 0.05, 0);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.05, 16), mat(c.torsoColor, 0.32));
+    brim.scale.set(1.05, 1, 0.7);
+    brim.position.set(0, 0.12, -0.36);
+    const btn = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), mat('#ffffff', 0.3));
+    btn.position.set(0, 0.5, 0);
+    headGroup.add(dome, brim, btn);
   } else if (c.accessory === 'crown') {
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.22, 6), new THREE.MeshStandardMaterial({ color: '#f5b301', metalness: 0.5, roughness: 0.25 }));
-    crown.position.set(0, 0.38, 0);
-    headGroup.add(crown);
+    const crownMat = new THREE.MeshStandardMaterial({ color: '#f5b301', metalness: 0.6, roughness: 0.2, emissive: '#a87400', emissiveIntensity: 0.15 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.18, 8), crownMat);
+    base.position.set(0, 0.46, 0);
+    headGroup.add(base);
+    for (let i = 0; i < 4; i++) {
+      const ang = (i * Math.PI) / 2;
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 6), crownMat);
+      tip.position.set(Math.cos(ang) * 0.2, 0.6, Math.sin(ang) * 0.2);
+      const gem = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), new THREE.MeshBasicMaterial({ color: '#ff5c8a' }));
+      gem.position.set(Math.cos(ang) * 0.25, 0.46, Math.sin(ang) * 0.25);
+      headGroup.add(tip, gem);
+    }
   } else if (c.accessory === 'halo') {
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.05, 8, 24), new THREE.MeshStandardMaterial({ color: '#f5b301', emissive: '#f5b301', emissiveIntensity: 0.4 }));
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.34, 0.048, 10, 28),
+      new THREE.MeshStandardMaterial({ color: '#ffd447', emissive: '#f5b301', emissiveIntensity: 0.55, metalness: 0.35, roughness: 0.2 })
+    );
     halo.rotation.x = Math.PI / 2;
-    halo.position.set(0, 0.48, 0);
+    halo.position.set(0, 0.58, 0);
     headGroup.add(halo);
   } else if (c.accessory === 'backpack') {
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.62, 0.26), mat('#8f5c00'));
-    pack.position.set(0, 1.18, 0.34);
-    pack.castShadow = true;
-    root.add(pack);
+    const packMat = mat('#8f5c00', 0.35, 0.15);
+    const nozzleMat = new THREE.MeshStandardMaterial({ color: '#00b4d8', emissive: '#00b4d8', emissiveIntensity: 0.45 });
+    [-0.16, 0.16].forEach((px) => {
+      const pod = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.26, 6, 12), packMat);
+      pod.position.set(px, 0.1, 0.42);
+      pod.castShadow = true;
+      const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.12, 10), nozzleMat);
+      jet.position.set(px, -0.14, 0.42);
+      bodyPivot.add(pod, jet);
+    });
   }
 
-  root.add(legLGroup, legRGroup, torso, armLGroup, armRGroup, headGroup);
-  root.userData.parts = { legLGroup, legRGroup, armLGroup, armRGroup, headGroup };
+  bodyPivot.add(legLGroup, legRGroup, torso, belly, belt, armLGroup, armRGroup, headGroup);
+  root.userData.parts = { bodyPivot, legLGroup, legRGroup, armLGroup, armRGroup, headGroup, shadowDisc };
   return root;
 }
 
@@ -335,6 +427,39 @@ export function createSceneObject3D(def, onModelLoaded) {
     obj = new THREE.Mesh(
       new THREE.BoxGeometry(1, 1, 1),
       new THREE.MeshStandardMaterial({ color, emissive: '#a81810', emissiveIntensity: 0.4, roughness: 0.3 })
+    );
+  } else if (type === 'spinner') {
+    const grp = new THREE.Group();
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 0.14, 2.2, 14),
+      new THREE.MeshStandardMaterial({ color: '#25303b', metalness: 0.35, roughness: 0.3 })
+    );
+    const bar = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.5, 1.0, 6, 12),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.22, roughness: 0.28 })
+    );
+    bar.rotation.z = Math.PI / 2;
+    bar.scale.set(1, 0.6, 1);
+    grp.add(hub, bar);
+    obj = grp;
+  } else if (type === 'bumper') {
+    const grp = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.48, 0.52, 1.0, 20),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.2, roughness: 0.25 })
+    );
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.52, 0.08, 8, 22),
+      new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.25 })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.22;
+    grp.add(body, ring);
+    obj = grp;
+  } else if (type === 'boost') {
+    obj = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.55, roughness: 0.2 })
     );
   } else if (type === 'goal') {
     const grp = new THREE.Group();
@@ -466,6 +591,11 @@ export class ZenRuntime {
     this.joy = { x: 0, y: 0 };
     this.coyoteTimer = 0;
     this.jumpBuffer = 0;
+    this.rollTimer = 0;
+    this.rollCooldown = 0;
+    this.rollBoost = Number(this.sceneData.avatar?.rollBoost ?? 16.0);
+    this.movementLocked = !!config.lockStart;
+    this.knockVel = { x: 0, z: 0 };
     this.score = 0;
     this.coins = 0;
     this.elapsed = 0;
@@ -523,6 +653,7 @@ export class ZenRuntime {
     if (down) {
       this.keys.add(k);
       if (k === 'Space') this.jumpBuffer = 0.14;
+      if (k === 'ShiftLeft' || k === 'ShiftRight' || k === 'KeyK') this.triggerRoll();
       if (k === 'KeyV' && this.mode === '3d' && this.sceneData.camera?.allowSwitch !== false) {
         this.cycleCameraMode();
       }
@@ -531,10 +662,37 @@ export class ZenRuntime {
     }
   }
 
+  setMovementLocked(locked) {
+    this.movementLocked = !!locked;
+    if (locked && this.playerVel) {
+      this.playerVel.x = 0;
+      this.playerVel.z = 0;
+    }
+  }
+
+  setSpawnOffset(x, y, z) {
+    if (this.mode === '3d' && this.initialSpawnPos) {
+      this.initialSpawnPos.set(x, y, z);
+      this.respawnPos.set(x, y, z);
+      this.playerPos.set(x, y, z);
+      this.playerVel.set(0, 0, 0);
+      if (this.avatar3D) this.avatar3D.position.copy(this.playerPos);
+    }
+  }
+
+  triggerRoll() {
+    if (this.movementLocked || this.rollCooldown > 0) return false;
+    this.rollTimer = 0.85;
+    this.rollCooldown = 3.0;
+    this.audio.play('roll');
+    return true;
+  }
+
   setVirtualKey(name, pressed) {
     if (pressed) {
       this.virtualKeys.add(name);
       if (name === 'jump') this.jumpBuffer = 0.14;
+      if (name === 'roll') this.triggerRoll();
     } else {
       this.virtualKeys.delete(name);
     }
@@ -607,6 +765,8 @@ export class ZenRuntime {
         coins: this.coins,
         elapsed: this.elapsed,
         cameraMode: this.cameraMode,
+        rollCooldown: this.rollCooldown,
+        rollActive: this.rollTimer > 0,
       });
     }
   }
@@ -801,19 +961,27 @@ export class ZenRuntime {
         it.mesh.position.y = it.basePos.y + Math.sin(this.elapsed * 3.2) * 0.16;
       } else if (it.def.type === 'goal') {
         it.mesh.rotation.y += dt * 1.1;
+      } else if (it.def.type === 'spinner') {
+        it.mesh.rotation.y += dt * Number(it.def.props?.speed ?? 1.8);
       }
       if (it.npcCooldown > 0) it.npcCooldown -= dt;
     }
 
-    // 2. 玩家移动输入（融合键盘 + 360° 模拟摇杆，基于相机朝向）
-    let ix = this.joy.x;
-    let iz = this.joy.y;
-    if (this._isPressed('up')) iz -= 1;
-    if (this._isPressed('down')) iz += 1;
-    if (this._isPressed('left')) ix -= 1;
-    if (this._isPressed('right')) ix += 1;
+    if (this.rollTimer > 0) this.rollTimer = Math.max(0, this.rollTimer - dt);
+    if (this.rollCooldown > 0) this.rollCooldown = Math.max(0, this.rollCooldown - dt);
+
+    // 2. 玩家移动输入（融合键盘 + 360° 模拟摇杆 + 翻滚冲刺，起跑锁定期间禁止前冲）
+    let ix = this.movementLocked ? 0 : this.joy.x;
+    let iz = this.movementLocked ? 0 : this.joy.y;
+    if (!this.movementLocked) {
+      if (this._isPressed('up')) iz -= 1;
+      if (this._isPressed('down')) iz += 1;
+      if (this._isPressed('left')) ix -= 1;
+      if (this._isPressed('right')) ix += 1;
+    }
 
     let moving = false;
+    const isRolling = this.rollTimer > 0 && !this.movementLocked;
     const mag = Math.hypot(ix, iz);
     if (mag > 0.08) {
       const clampedMag = Math.min(1, mag);
@@ -823,21 +991,29 @@ export class ZenRuntime {
       const cos = Math.cos(this.camYaw);
       const wx = ix * cos + iz * sin;
       const wz = -ix * sin + iz * cos;
-      const spd = this.moveSpeed * clampedMag;
-      this.playerVel.x = wx * spd;
-      this.playerVel.z = wz * spd;
+      const spd = isRolling ? this.rollBoost : (this.moveSpeed * clampedMag);
+      this.playerVel.x = wx * spd + this.knockVel.x;
+      this.playerVel.z = wz * spd + this.knockVel.z;
       this.playerYaw = Math.atan2(-wx, -wz);
       moving = true;
+    } else if (isRolling) {
+      const fx = -Math.sin(this.playerYaw);
+      const fz = -Math.cos(this.playerYaw);
+      this.playerVel.x = fx * this.rollBoost + this.knockVel.x;
+      this.playerVel.z = fz * this.rollBoost + this.knockVel.z;
+      moving = true;
     } else {
-      this.playerVel.x *= Math.max(0, 1 - dt * 12);
-      this.playerVel.z *= Math.max(0, 1 - dt * 12);
+      this.playerVel.x = this.playerVel.x * Math.max(0, 1 - dt * 12) + this.knockVel.x;
+      this.playerVel.z = this.playerVel.z * Math.max(0, 1 - dt * 12) + this.knockVel.z;
     }
+    this.knockVel.x *= Math.max(0, 1 - dt * 6);
+    this.knockVel.z *= Math.max(0, 1 - dt * 6);
 
     if (this.grounded) this.coyoteTimer = 0.13;
     else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     if (this.jumpBuffer > 0) this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
 
-    if (this.coyoteTimer > 0 && (this.jumpBuffer > 0 || this._isPressed('jump'))) {
+    if (!this.movementLocked && this.coyoteTimer > 0 && (this.jumpBuffer > 0 || this._isPressed('jump'))) {
       this.playerVel.y = this.jumpForce;
       this.grounded = false;
       this.coyoteTimer = 0;
@@ -881,7 +1057,50 @@ export class ZenRuntime {
       const botY = cy - hy;
       const overlapY = (this.playerPos.y < topY) && (this.playerPos.y + pHeight > botY);
 
+      if (def.type === 'spinner') {
+        // 检测玩家是否撞上旋转横杆
+        const barLen = (Number(s[0]) || 10) * 0.5;
+        const dy = Math.abs((this.playerPos.y + 0.7) - it.mesh.position.y);
+        if (dy < 0.72) {
+          const ang = it.mesh.rotation.y;
+          const dx = this.playerPos.x - cx;
+          const dz = this.playerPos.z - cz;
+          const along = dx * Math.cos(ang) - dz * Math.sin(ang);
+          const perp = dx * Math.sin(ang) + dz * Math.cos(ang);
+          if (Math.abs(along) < barLen && Math.abs(perp) < 0.85) {
+            const kb = Number(def.props?.knockback ?? 15);
+            const sign = Number(def.props?.speed ?? 1.8) >= 0 ? 1 : -1;
+            this.knockVel.x = Math.sin(ang) * kb * sign;
+            this.knockVel.z = Math.cos(ang) * kb * sign;
+            this.playerVel.y = Math.max(this.playerVel.y, 6.2);
+            this.audio.play('hit');
+          }
+        }
+        continue;
+      }
+
       if (overlapX && overlapZ && overlapY) {
+        if (def.type === 'boost') {
+          this.knockVel.z = Math.min(this.knockVel.z, -Number(def.props?.power ?? 17));
+          if (it.npcCooldown <= 0) {
+            it.npcCooldown = 0.45;
+            this.audio.play('boost');
+          }
+          continue;
+        }
+        if (def.type === 'bumper') {
+          const dx = this.playerPos.x - cx;
+          const dz = this.playerPos.z - cz;
+          const len = Math.max(0.01, Math.hypot(dx, dz));
+          const kb = Number(def.props?.knockback ?? 14);
+          this.knockVel.x = (dx / len) * kb;
+          this.knockVel.z = (dz / len) * kb;
+          this.playerVel.y = Math.max(this.playerVel.y, 5.0);
+          if (it.npcCooldown <= 0) {
+            it.npcCooldown = 0.3;
+            this.audio.play('bounce');
+          }
+        }
         if (def.type === 'coin') {
           it.collected = true;
           it.mesh.visible = false;
@@ -904,6 +1123,7 @@ export class ZenRuntime {
           this.score += Number(def.props?.bonus ?? 300);
           this.audio.play('win');
           this._emitEvent('goal');
+          if (this.callbacks.onGoal) this.callbacks.onGoal();
           continue;
         }
         if (def.type === 'npc' && it.npcCooldown <= 0) {
@@ -913,7 +1133,7 @@ export class ZenRuntime {
         }
       }
 
-      if (def.collider === false || def.type === 'coin' || def.type === 'hazard' || def.type === 'goal') {
+      if (def.collider === false || def.type === 'coin' || def.type === 'hazard' || def.type === 'goal' || def.type === 'boost' || def.type === 'spinner') {
         continue;
       }
 
@@ -966,59 +1186,89 @@ export class ZenRuntime {
       this.playerVel.set(0, 0, 0);
     }
 
-    // 4. 更新统一角色姿态与行走动画
+    // 4. 更新统一角色姿态、蛋仔摇摆行走与翻滚冲刺动画
     this.avatar3D.position.copy(this.playerPos);
     this.avatar3D.rotation.y = this.playerYaw;
-    this.localAnim = !this.grounded ? 'jump' : (moving ? 'walk' : 'idle');
+    this.localAnim = isRolling ? 'roll' : (!this.grounded ? 'jump' : (moving ? 'walk' : 'idle'));
     const parts = this.avatar3D.userData.parts;
     if (parts) {
-      if (moving && this.grounded) {
-        this.walkPhase += dt * 10;
-        const swing = Math.sin(this.walkPhase) * 0.65;
-        parts.legLGroup.rotation.x = swing;
-        parts.legRGroup.rotation.x = -swing;
-        parts.armLGroup.rotation.x = -swing * 0.8;
-        parts.armRGroup.rotation.x = swing * 0.8;
-      } else if (!this.grounded) {
-        parts.legLGroup.rotation.x = 0.35;
-        parts.legRGroup.rotation.x = -0.25;
-        parts.armLGroup.rotation.x = -0.6;
-        parts.armRGroup.rotation.x = -0.6;
+      if (isRolling) {
+        parts.bodyPivot.rotation.x -= dt * 16;
+        parts.bodyPivot.rotation.z = 0;
+        parts.legLGroup.rotation.x = 0.6;
+        parts.legRGroup.rotation.x = 0.6;
+        parts.armLGroup.rotation.x = -0.8;
+        parts.armRGroup.rotation.x = -0.8;
       } else {
-        parts.legLGroup.rotation.x *= 0.8;
-        parts.legRGroup.rotation.x *= 0.8;
-        parts.armLGroup.rotation.x *= 0.8;
-        parts.armRGroup.rotation.x *= 0.8;
+        parts.bodyPivot.rotation.x *= 0.72;
+        if (moving && this.grounded) {
+          this.walkPhase += dt * 11;
+          const swing = Math.sin(this.walkPhase) * 0.72;
+          parts.bodyPivot.rotation.z = Math.sin(this.walkPhase) * 0.1;
+          parts.bodyPivot.position.y = 0.96 + Math.abs(Math.sin(this.walkPhase)) * 0.08;
+          parts.legLGroup.rotation.x = swing;
+          parts.legRGroup.rotation.x = -swing;
+          parts.armLGroup.rotation.x = -swing * 0.85;
+          parts.armRGroup.rotation.x = swing * 0.85;
+        } else if (!this.grounded) {
+          parts.bodyPivot.rotation.z *= 0.8;
+          parts.bodyPivot.position.y = 0.96;
+          parts.legLGroup.rotation.x = 0.42;
+          parts.legRGroup.rotation.x = -0.3;
+          parts.armLGroup.rotation.x = -0.75;
+          parts.armRGroup.rotation.x = -0.75;
+        } else {
+          parts.bodyPivot.rotation.z *= 0.8;
+          parts.bodyPivot.position.y = 0.96 + Math.sin(this.elapsed * 3.2) * 0.025;
+          parts.legLGroup.rotation.x *= 0.8;
+          parts.legRGroup.rotation.x *= 0.8;
+          parts.armLGroup.rotation.x *= 0.8;
+          parts.armRGroup.rotation.x *= 0.8;
+        }
       }
     }
 
-    // 4.5 平滑插值远端联机玩家角色
-    const lerpAlpha = Math.min(1, dt * 12);
+    // 4.5 速度外推 + 60fps 平滑插值远端联机/巅峰赛玩家角色（大幅降低体感延迟）
+    const lerpAlpha = Math.min(1, dt * 16);
     this.remotePeers3D.forEach((peer) => {
-      peer.group.position.lerp(peer.targetPos, lerpAlpha);
+      peer.extrapAge = Math.min(0.22, (peer.extrapAge || 0) + dt);
+      const predX = peer.targetPos.x + (peer.vx || 0) * peer.extrapAge;
+      const predZ = peer.targetPos.z + (peer.vz || 0) * peer.extrapAge;
+      peer.group.position.x += (predX - peer.group.position.x) * lerpAlpha;
+      peer.group.position.y += (peer.targetPos.y - peer.group.position.y) * lerpAlpha;
+      peer.group.position.z += (predZ - peer.group.position.z) * lerpAlpha;
       let dYaw = peer.targetYaw - peer.group.rotation.y;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
       peer.group.rotation.y += dYaw * lerpAlpha;
       const pp = peer.group.userData.parts;
       if (pp) {
-        if (peer.anim === 'walk') {
-          peer.walkPhase += dt * 10;
-          const sw = Math.sin(peer.walkPhase) * 0.65;
-          pp.legLGroup.rotation.x = sw;
-          pp.legRGroup.rotation.x = -sw;
-          pp.armLGroup.rotation.x = -sw * 0.8;
-          pp.armRGroup.rotation.x = sw * 0.8;
-        } else if (peer.anim === 'jump') {
-          pp.legLGroup.rotation.x = 0.35;
-          pp.legRGroup.rotation.x = -0.25;
-          pp.armLGroup.rotation.x = -0.6;
-          pp.armRGroup.rotation.x = -0.6;
+        if (peer.anim === 'roll') {
+          pp.bodyPivot.rotation.x -= dt * 16;
+          pp.bodyPivot.rotation.z = 0;
         } else {
-          pp.legLGroup.rotation.x *= 0.8;
-          pp.legRGroup.rotation.x *= 0.8;
-          pp.armLGroup.rotation.x *= 0.8;
-          pp.armRGroup.rotation.x *= 0.8;
+          pp.bodyPivot.rotation.x *= 0.72;
+          if (peer.anim === 'walk') {
+            peer.walkPhase += dt * 11;
+            const sw = Math.sin(peer.walkPhase) * 0.72;
+            pp.bodyPivot.rotation.z = Math.sin(peer.walkPhase) * 0.1;
+            pp.legLGroup.rotation.x = sw;
+            pp.legRGroup.rotation.x = -sw;
+            pp.armLGroup.rotation.x = -sw * 0.85;
+            pp.armRGroup.rotation.x = sw * 0.85;
+          } else if (peer.anim === 'jump') {
+            pp.bodyPivot.rotation.z *= 0.8;
+            pp.legLGroup.rotation.x = 0.42;
+            pp.legRGroup.rotation.x = -0.3;
+            pp.armLGroup.rotation.x = -0.75;
+            pp.armRGroup.rotation.x = -0.75;
+          } else {
+            pp.bodyPivot.rotation.z *= 0.8;
+            pp.legLGroup.rotation.x *= 0.8;
+            pp.legRGroup.rotation.x *= 0.8;
+            pp.armLGroup.rotation.x *= 0.8;
+            pp.armRGroup.rotation.x *= 0.8;
+          }
         }
       }
     });
@@ -1349,6 +1599,8 @@ export class ZenRuntime {
         x: Number(this.playerPos.x.toFixed(2)),
         y: Number(this.playerPos.y.toFixed(2)),
         z: Number(this.playerPos.z.toFixed(2)),
+        vx: Number(this.playerVel.x.toFixed(2)),
+        vz: Number(this.playerVel.z.toFixed(2)),
         yaw: Number(this.playerYaw.toFixed(3)),
         anim: this.localAnim,
         score: Math.round(this.score),
@@ -1358,6 +1610,8 @@ export class ZenRuntime {
       x: Math.round(this.p2d.x),
       y: Math.round(this.p2d.y),
       z: 0,
+      vx: Math.round(this.p2d.vx),
+      vz: Math.round(this.p2d.vy),
       yaw: this.p2d.facing,
       anim: this.localAnim,
       score: Math.round(this.score),
@@ -1384,6 +1638,9 @@ export class ZenRuntime {
             group: grp,
             plate,
             targetPos: new THREE.Vector3(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0),
+            vx: Number(p.vx) || 0,
+            vz: Number(p.vz) || 0,
+            extrapAge: 0,
             targetYaw: Number(p.yaw) || 0,
             anim: p.anim || 'idle',
             walkPhase: 0,
@@ -1391,6 +1648,9 @@ export class ZenRuntime {
           this.remotePeers3D.set(p.player_key, peer);
         } else {
           peer.targetPos.set(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0);
+          peer.vx = Number(p.vx) || 0;
+          peer.vz = Number(p.vz) || 0;
+          peer.extrapAge = 0;
           peer.targetYaw = Number(p.yaw) || 0;
           peer.anim = p.anim || 'idle';
         }
@@ -1512,31 +1772,43 @@ function drawZenAvatar2D(ctx, p, colors) {
   }, colors || {});
 
   const swing = Math.sin(p.walk) * 4;
-  // 腿
+  // 地面椭圆投影
+  ctx.fillStyle = 'rgba(20, 28, 36, 0.2)';
+  ctx.beginPath();
+  ctx.ellipse(p.x + 17, p.y + 48, 13, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // 圆润腿与鞋
   ctx.fillStyle = c.legColor;
-  roundRect(ctx, p.x + 6, p.y + 34 + swing * 0.4, 9, 14, 3); ctx.fill();
-  roundRect(ctx, p.x + 19, p.y + 34 - swing * 0.4, 9, 14, 3); ctx.fill();
-  // 躯干
+  roundRect(ctx, p.x + 7, p.y + 34 + swing * 0.4, 8, 13, 4); ctx.fill();
+  roundRect(ctx, p.x + 19, p.y + 34 - swing * 0.4, 8, 13, 4); ctx.fill();
+  // 蛋形圆润躯干 + 白肚兜
   ctx.fillStyle = c.torsoColor;
-  roundRect(ctx, p.x + 6, p.y + 18, 22, 18, 4); ctx.fill();
-  // 手臂
+  roundRect(ctx, p.x + 5, p.y + 17, 24, 20, 10); ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  roundRect(ctx, p.x + 11, p.y + 21, 12, 11, 6); ctx.fill();
+  // 圆润手臂
   ctx.fillStyle = c.armColor;
-  roundRect(ctx, p.x + 1, p.y + 19 - swing * 0.4, 6, 15, 3); ctx.fill();
-  roundRect(ctx, p.x + 27, p.y + 19 + swing * 0.4, 6, 15, 3); ctx.fill();
-  // 头部
+  roundRect(ctx, p.x + 1, p.y + 19 - swing * 0.4, 6, 14, 3); ctx.fill();
+  roundRect(ctx, p.x + 27, p.y + 19 + swing * 0.4, 6, 14, 3); ctx.fill();
+  // 圆润头部 + 双眼 + 腮红
   ctx.fillStyle = c.headColor;
-  roundRect(ctx, p.x + 7, p.y + 2, 20, 17, 5); ctx.fill();
-  // 眼罩
+  ctx.beginPath();
+  ctx.arc(p.x + 17, p.y + 10, 10.5, 0, Math.PI * 2);
+  ctx.fill();
   ctx.fillStyle = c.visorColor;
-  const vx = p.facing >= 0 ? p.x + 15 : p.x + 9;
-  roundRect(ctx, vx, p.y + 7, 10, 5, 2); ctx.fill();
-  // 头饰
+  const ex1 = p.facing >= 0 ? p.x + 15 : p.x + 11;
+  const ex2 = p.facing >= 0 ? p.x + 22 : p.x + 18;
+  ctx.beginPath(); ctx.arc(ex1, p.y + 10, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(ex2, p.y + 10, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255, 141, 161, 0.7)';
+  ctx.beginPath(); ctx.arc(ex1 - 2, p.y + 13.5, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(ex2 + 2, p.y + 13.5, 2, 0, Math.PI * 2); ctx.fill();
   if (c.accessory === 'crown') {
     ctx.fillStyle = '#f5b301';
-    ctx.fillRect(p.x + 10, p.y - 4, 14, 6);
+    roundRect(ctx, p.x + 10, p.y - 4, 14, 6, 2); ctx.fill();
   } else if (c.accessory === 'cap') {
     ctx.fillStyle = c.torsoColor;
-    ctx.fillRect(p.x + 6, p.y - 2, 22, 5);
+    roundRect(ctx, p.x + 7, p.y - 2, 20, 6, 3); ctx.fill();
   } else if (c.accessory === 'halo') {
     ctx.strokeStyle = '#f5b301';
     ctx.lineWidth = 2;
@@ -1608,7 +1880,7 @@ export class ZenMultiplayerClient {
 
   startLoop() {
     this.stopLoop();
-    this.timer = window.setInterval(() => this._tick(), 140);
+    this.timer = window.setInterval(() => this._tick(), 75);
   }
 
   stopLoop() {
@@ -1635,6 +1907,8 @@ export class ZenMultiplayerClient {
           x: st.x,
           y: st.y,
           z: st.z,
+          vx: st.vx,
+          vz: st.vz,
           yaw: st.yaw,
           anim: st.anim,
           score: st.score,
@@ -1727,5 +2001,101 @@ export class ZenMultiplayerClient {
   destroy() {
     window.removeEventListener('pagehide', this._onUnload);
     this.leave();
+  }
+}
+
+// ============================================================================
+// 主页 3D 巅峰领奖台角色展示组件（Three.js 轻量常驻预览）
+// ============================================================================
+export class ZenAvatarShowcase3D {
+  constructor(container, avatarColors) {
+    this.container = container;
+    this.destroyed = false;
+    this.rafId = 0;
+
+    container.innerHTML = '';
+    const w = container.clientWidth || 420;
+    const h = container.clientHeight || 220;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#d2e6fc');
+
+    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 100);
+    this.camera.position.set(0, 2.35, 5.2);
+    this.camera.lookAt(0, 1.15, 0);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    container.appendChild(this.renderer.domElement);
+
+    const hemi = new THREE.HemisphereLight('#ffffff', '#7a9ec2', 1.0);
+    const sun = new THREE.DirectionalLight('#fff8eb', 1.15);
+    sun.position.set(5, 9, 6);
+    sun.castShadow = true;
+    this.scene.add(hemi, sun);
+
+    // 巅峰圆台 + 金色星环
+    const podium = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.45, 1.65, 0.45, 28),
+      new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0.08 })
+    );
+    podium.position.y = -0.22;
+    podium.receiveShadow = true;
+    const trim = new THREE.Mesh(
+      new THREE.TorusGeometry(1.48, 0.06, 10, 32),
+      new THREE.MeshStandardMaterial({ color: '#f5b301', metalness: 0.55, roughness: 0.25 })
+    );
+    trim.rotation.x = Math.PI / 2;
+    trim.position.y = 0.01;
+    this.scene.add(podium, trim);
+
+    // 背景装饰云台环
+    this.haloRing = new THREE.Mesh(
+      new THREE.TorusGeometry(2.4, 0.04, 8, 36),
+      new THREE.MeshBasicMaterial({ color: '#1873d3', transparent: true, opacity: 0.28 })
+    );
+    this.haloRing.position.set(0, 1.3, -1.2);
+    this.scene.add(this.haloRing);
+
+    this.avatar = buildZenAvatar3D(avatarColors || {});
+    this.avatar.rotation.y = Math.PI; // 面向镜头
+    this.scene.add(this.avatar);
+
+    this._ro = new ResizeObserver(() => {
+      if (this.destroyed || !this.renderer) return;
+      const nw = container.clientWidth || 420;
+      const nh = container.clientHeight || 220;
+      this.camera.aspect = nw / nh;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(nw, nh);
+    });
+    this._ro.observe(container);
+
+    this.t0 = performance.now();
+    const loop = (ts) => {
+      if (this.destroyed) return;
+      const t = (ts - this.t0) / 1000;
+      this.avatar.rotation.y = Math.PI + Math.sin(t * 0.9) * 0.48;
+      const parts = this.avatar.userData.parts;
+      if (parts) {
+        parts.bodyPivot.position.y = 0.96 + Math.sin(t * 3.0) * 0.04;
+        parts.armRGroup.rotation.x = -0.35 + Math.sin(t * 4.2) * 0.28;
+        parts.armLGroup.rotation.x = Math.sin(t * 2.1) * 0.12;
+      }
+      this.haloRing.rotation.z = t * 0.35;
+      this.renderer.render(this.scene, this.camera);
+      this.rafId = requestAnimationFrame(loop);
+    };
+    this.rafId = requestAnimationFrame(loop);
+  }
+
+  destroy() {
+    this.destroyed = true;
+    if (this.rafId) cancelAnimationFrame(this.rafId);
+    if (this._ro) this._ro.disconnect();
+    if (this.renderer) this.renderer.dispose();
+    this.container.innerHTML = '';
   }
 }

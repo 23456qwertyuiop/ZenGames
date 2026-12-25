@@ -24,7 +24,7 @@ $extraScripts = $extraScripts ?? [];
   <title><?= e($pageTitle) ?></title>
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="/assets/app.css?v=4">
+  <link rel="stylesheet" href="/assets/app.css?v=5">
 </head>
 <body class="zg-body<?= $fullBleed ? ' zg-fullbleed' : '' ?><?= $embedMode ? ' zg-embed' : '' ?>" data-page="<?= e($nav) ?>">
 <?php if (!$embedMode): ?>
@@ -36,11 +36,14 @@ $extraScripts = $extraScripts ?? [];
       </a>
 
       <nav class="main-nav" aria-label="主导航">
-        <a class="nav-pill<?= $nav === 'home' ? ' is-active' : '' ?>" href="/" data-testid="nav-home">
-          <?= zg_icon('home', 18) ?><span>首页</span>
+        <a class="nav-pill<?= $nav === 'ranked' ? ' is-active' : '' ?>" href="/" data-testid="nav-ranked">
+          <?= zg_icon('trophy', 18) ?><span>巅峰赛</span>
+        </a>
+        <a class="nav-pill<?= $nav === 'arcade' ? ' is-active' : '' ?>" href="/arcade" data-testid="nav-arcade">
+          <?= zg_icon('gamepad', 18) ?><span>自制图</span>
         </a>
         <a class="nav-pill<?= $nav === 'studio' ? ' is-active' : '' ?>" href="/studio" data-testid="nav-studio">
-          <?= zg_icon('wrench', 18) ?><span>开发工坊</span>
+          <?= zg_icon('wrench', 18) ?><span>创作</span>
         </a>
         <?php if ($user !== null): ?>
           <a class="nav-pill<?= $nav === 'account' ? ' is-active' : '' ?>" href="/account" data-testid="nav-account">
@@ -106,16 +109,20 @@ $extraScripts = $extraScripts ?? [];
         <span><?= e(site_name()) ?></span>
       </div>
       <div class="footer-links">
-        <a href="/">首页</a>
-        <a href="/studio">开发工坊</a>
+        <a href="/">巅峰赛</a>
+        <a href="/arcade">自制图</a>
+        <a href="/studio">创作</a>
         <?php if ($isAdmin): ?><a href="/admin">审核后台</a><?php endif; ?>
       </div>
     </div>
   </footer>
 
   <nav class="mobile-bottom-nav" aria-label="移动端导航">
-    <a class="mb-item<?= $nav === 'home' ? ' is-active' : '' ?>" href="/">
-      <?= zg_icon('home', 20) ?><span>首页</span>
+    <a class="mb-item<?= $nav === 'ranked' ? ' is-active' : '' ?>" href="/">
+      <?= zg_icon('trophy', 20) ?><span>巅峰赛</span>
+    </a>
+    <a class="mb-item<?= $nav === 'arcade' ? ' is-active' : '' ?>" href="/arcade">
+      <?= zg_icon('gamepad', 20) ?><span>自制图</span>
     </a>
     <a class="mb-item<?= $nav === 'studio' ? ' is-active' : '' ?>" href="/studio">
       <?= zg_icon('wrench', 20) ?><span>创作</span>

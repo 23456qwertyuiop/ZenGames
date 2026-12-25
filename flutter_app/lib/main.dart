@@ -141,6 +141,7 @@ class _LandscapeShellState extends State<LandscapeShell> {
   @override
   Widget build(BuildContext context) {
     const pages = <Widget>[
+      EmbeddedWebPage(path: '/?embed=1'),
       StorefrontPage(),
       EmbeddedWebPage(path: '/studio?embed=1'),
       EmbeddedWebPage(path: '/account?embed=1'),
@@ -170,9 +171,14 @@ class _LandscapeShellState extends State<LandscapeShell> {
               ),
               destinations: const [
                 NavigationRailDestination(
+                  icon: Icon(Icons.emoji_events_outlined),
+                  selectedIcon: Icon(Icons.emoji_events),
+                  label: Text('巅峰赛'),
+                ),
+                NavigationRailDestination(
                   icon: Icon(Icons.sports_esports_outlined),
                   selectedIcon: Icon(Icons.sports_esports),
-                  label: Text('大厅'),
+                  label: Text('自制图'),
                 ),
                 NavigationRailDestination(
                   icon: Icon(Icons.construction_outlined),

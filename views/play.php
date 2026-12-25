@@ -83,6 +83,7 @@ $av = $user !== null ? $user['avatar'] : default_avatar();
         <div class="touch-pad-right">
           <?php if ($game['engine_mode'] === '3d'): ?>
             <button type="button" class="touch-btn touch-cam" data-action="cam">视角</button>
+            <button type="button" class="touch-btn touch-roll" data-key="roll">翻滚</button>
           <?php endif; ?>
           <button type="button" class="touch-btn touch-jump" data-key="jump">跳</button>
         </div>

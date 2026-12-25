@@ -263,6 +263,11 @@ final class MultiplayerController
     {
         $body = json_body();
         self::requireCsrfOrBody($body);
+        $ident = self::currentIdentity();
+        // 立刻释放 Session 锁，降低高频联机同步延迟
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         $game = self::resolveGame($slug);
         $gid = (int) $game['id'];
         $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($body['room_code'] ?? '')) ?: '');
@@ -279,45 +284,88 @@ final class MultiplayerController
         }
 
         $roomId = (int) $room['id'];
-        $ident = self::currentIdentity();
         $nowMs = self::nowMs();
         $cutoffMs = $nowMs - self::PLAYER_TTL_MS;
 
         $anim = (string) ($body['anim'] ?? 'idle');
-        if (!in_array($anim, ['idle', 'walk', 'jump'], true)) {
+        if (!in_array($anim, ['idle', 'walk', 'jump', 'roll'], true)) {
             $anim = 'idle';
         }
         $x = is_numeric($body['x'] ?? null) ? (float) $body['x'] : 0.0;
         $y = is_numeric($body['y'] ?? null) ? (float) $body['y'] : 0.0;
         $z = is_numeric($body['z'] ?? null) ? (float) $body['z'] : 0.0;
+        $vx = is_numeric($body['vx'] ?? null) ? (float) $body['vx'] : 0.0;
+        $vz = is_numeric($body['vz'] ?? null) ? (float) $body['vz'] : 0.0;
         $yaw = is_numeric($body['yaw'] ?? null) ? (float) $body['yaw'] : 0.0;
         $score = is_numeric($body['score'] ?? null) ? (float) $body['score'] : 0.0;
 
-        $pdo->prepare(
-            'INSERT INTO mp_players (room_id, player_key, display_name, avatar_json, x, y, z, yaw, anim, score, last_seen_ms)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(room_id, player_key) DO UPDATE SET
-               display_name = excluded.display_name,
-               avatar_json = excluded.avatar_json,
-               x = excluded.x, y = excluded.y, z = excluded.z,
-               yaw = excluded.yaw, anim = excluded.anim, score = excluded.score,
-               last_seen_ms = excluded.last_seen_ms'
-        )->execute([
-            $roomId,
-            $ident['player_key'],
-            $ident['display_name'],
-            json_encode($ident['avatar'], JSON_UNESCAPED_SLASHES),
-            $x, $y, $z, $yaw, $anim, $score, $nowMs,
-        ]);
+        // 热坐标写入每房独立内存缓存文件（仅每 ~3 秒刷新一次 SQLite 活跃心跳）
+        $hotDir = zg_resolve_path('storage/tmp');
+        zg_ensure_dir($hotDir, 0700);
+        $hotPath = $hotDir . '/mp_room_' . $roomId . '.json';
+        $fp = fopen($hotPath, 'c+');
+        $players = [];
+        $needDbTouch = false;
+        if ($fp !== false) {
+            flock($fp, LOCK_EX);
+            try {
+                $raw = stream_get_contents($fp);
+                $hot = (is_string($raw) && $raw !== '') ? (json_decode($raw, true) ?: []) : [];
+                $prevTouch = (int) ($hot['db_touch'][$ident['player_key']] ?? 0);
+                if ($nowMs - $prevTouch > 4000) {
+                    $needDbTouch = true;
+                    $hot['db_touch'][$ident['player_key']] = $nowMs;
+                }
+                $hot['players'][$ident['player_key']] = [
+                    'player_key' => $ident['player_key'],
+                    'display_name' => $ident['display_name'],
+                    'avatar' => $ident['avatar'],
+                    'x' => round($x, 2),
+                    'y' => round($y, 2),
+                    'z' => round($z, 2),
+                    'vx' => round($vx, 2),
+                    'vz' => round($vz, 2),
+                    'yaw' => round($yaw, 3),
+                    'anim' => $anim,
+                    'score' => round($score, 1),
+                    'last_seen_ms' => $nowMs,
+                ];
+                foreach ($hot['players'] as $pk => $pv) {
+                    if ($nowMs - (int) ($pv['last_seen_ms'] ?? 0) > self::PLAYER_TTL_MS) {
+                        unset($hot['players'][$pk], $hot['db_touch'][$pk]);
+                    }
+                }
+                $players = array_values($hot['players']);
+                ftruncate($fp, 0);
+                rewind($fp);
+                fwrite($fp, (string) json_encode($hot, JSON_UNESCAPED_SLASHES));
+            } finally {
+                flock($fp, LOCK_UN);
+                fclose($fp);
+            }
+        }
 
-        // 偶尔清理离线玩家（减少每次写锁竞争）
-        if (random_int(1, 5) === 1) {
-            $pdo->prepare('DELETE FROM mp_players WHERE room_id = ? AND last_seen_ms < ?')->execute([$roomId, $cutoffMs]);
-            $pdo->prepare('UPDATE mp_rooms SET updated_at = ? WHERE id = ?')->execute([utc_now(), $roomId]);
+        if ($needDbTouch) {
+            $pdo->prepare('UPDATE mp_players SET score = ?, last_seen_ms = ? WHERE room_id = ? AND player_key = ?')
+                ->execute([$score, $nowMs, $roomId, $ident['player_key']]);
         }
 
         $sinceMsgId = max(0, (int) ($body['since_msg_id'] ?? 0));
-        [$players, $messages, $lastMsgId] = self::fetchRoomSnapshot($roomId, $sinceMsgId, $cutoffMs);
+        $mSt = $pdo->prepare('SELECT id, player_key, sender_name, body, created_at FROM mp_messages WHERE room_id = ? AND id > ? ORDER BY id ASC LIMIT 30');
+        $mSt->execute([$roomId, $sinceMsgId]);
+        $messages = [];
+        $lastMsgId = $sinceMsgId;
+        foreach ($mSt->fetchAll() as $m) {
+            $id = (int) $m['id'];
+            if ($id > $lastMsgId) $lastMsgId = $id;
+            $messages[] = [
+                'id' => $id,
+                'player_key' => (string) $m['player_key'],
+                'sender_name' => (string) $m['sender_name'],
+                'body' => (string) $m['body'],
+                'created_at' => fmt_time((string) $m['created_at']),
+            ];
+        }
 
         json_response([
             'ok' => true,
@@ -382,7 +430,25 @@ final class MultiplayerController
         self::requireCsrfOrBody($body);
         $game = self::resolveGame($slug);
         $ident = self::currentIdentity();
-        db()->prepare(
+        $pdo = db();
+        $roomIds = $pdo->prepare('SELECT id FROM mp_rooms WHERE game_id = ?');
+        $roomIds->execute([(int) $game['id']]);
+        $hotDir = zg_resolve_path('storage/tmp');
+        foreach ($roomIds->fetchAll(PDO::FETCH_COLUMN) as $rid) {
+            $hp = $hotDir . '/mp_room_' . (int) $rid . '.json';
+            if (is_file($hp) && ($fp = @fopen($hp, 'c+')) !== false) {
+                flock($fp, LOCK_EX);
+                $raw = stream_get_contents($fp);
+                $hot = (is_string($raw) && $raw !== '') ? (json_decode($raw, true) ?: []) : [];
+                unset($hot['players'][$ident['player_key']], $hot['db_touch'][$ident['player_key']]);
+                ftruncate($fp, 0);
+                rewind($fp);
+                fwrite($fp, (string) json_encode($hot, JSON_UNESCAPED_SLASHES));
+                flock($fp, LOCK_UN);
+                fclose($fp);
+            }
+        }
+        $pdo->prepare(
             'DELETE FROM mp_players WHERE player_key = ? AND room_id IN (SELECT id FROM mp_rooms WHERE game_id = ?)'
         )->execute([$ident['player_key'], (int) $game['id']]);
         json_response(['ok' => true]);

@@ -29,22 +29,16 @@ final class WebController
             : [];
 
         $newestGames = GameService::listPublicGames(['sort' => 'newest', 'limit' => 6]);
-        $stats = [
-            'games' => (int) db()->query("SELECT COUNT(*) FROM games WHERE status = 'published'")->fetchColumn(),
-            'creators' => (int) db()->query('SELECT COUNT(DISTINCT author_id) FROM games')->fetchColumn(),
-            'plays' => (int) db()->query("SELECT COALESCE(SUM(play_count), 0) FROM games WHERE status = 'published'")->fetchColumn(),
-        ];
 
         render('home', [
-            'title' => site_name() . ' · 创作与游玩',
+            'title' => '自制地图 · ' . site_name(),
             'games' => $games,
             'newestGames' => $newestGames,
             'q' => $q,
             'category' => $category,
             'mode' => $mode,
             'sort' => $sort,
-            'stats' => $stats,
-            'nav' => 'home',
+            'nav' => 'arcade',
         ]);
     }
 
@@ -128,10 +122,10 @@ final class WebController
             'mpChat' => $mpChat,
             'runtimeConfig' => $runtimeConfig,
             'embedMode' => (($_GET['embed'] ?? '') === '1'),
-            'nav' => 'home',
+            'nav' => 'arcade',
             'extraScripts' => [
-                ['src' => '/assets/engine.js?v=4', 'type' => 'module'],
-                ['src' => '/assets/play.js?v=4', 'type' => 'module'],
+                ['src' => '/assets/engine.js?v=5', 'type' => 'module'],
+                ['src' => '/assets/play.js?v=5', 'type' => 'module'],
             ],
         ]);
     }
@@ -199,8 +193,8 @@ final class WebController
             'nav' => 'studio',
             'fullBleed' => true,
             'extraScripts' => [
-                ['src' => '/assets/engine.js?v=4', 'type' => 'module'],
-                ['src' => '/assets/studio.js?v=4', 'type' => 'module'],
+                ['src' => '/assets/engine.js?v=5', 'type' => 'module'],
+                ['src' => '/assets/studio.js?v=5', 'type' => 'module'],
             ],
         ]);
     }

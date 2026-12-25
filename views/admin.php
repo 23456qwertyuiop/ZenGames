@@ -6,6 +6,7 @@ declare(strict_types=1);
 /** @var array $allGames */
 /** @var array $allUsers */
 /** @var array $dbSummary */
+/** @var array $seasons */
 /** @var array $auditLogs */
 /** @var string $csrf */
 ?>
@@ -17,6 +18,7 @@ declare(strict_types=1);
       <a class="chip<?= $tab === 'games' ? ' is-active' : '' ?>" href="/admin?tab=games" data-testid="admin-tab-games">作品</a>
       <a class="chip<?= $tab === 'users' ? ' is-active' : '' ?>" href="/admin?tab=users" data-testid="admin-tab-users">用户</a>
       <a class="chip<?= $tab === 'databases' ? ' is-active' : '' ?>" href="/admin?tab=databases" data-testid="admin-tab-databases">数据库</a>
+      <a class="chip<?= $tab === 'ranked' ? ' is-active' : '' ?>" href="/admin?tab=ranked" data-testid="admin-tab-ranked">赛季</a>
       <a class="chip<?= $tab === 'logs' ? ' is-active' : '' ?>" href="/admin?tab=logs" data-testid="admin-tab-logs">日志</a>
     </div>
   </div>
@@ -51,7 +53,45 @@ declare(strict_types=1);
     <div class="empty-card">
       <div class="empty-title">待审核队列为空</div>
     </div>
-  <?php else: ?>
+  <?php elseif ($tab === 'ranked'): ?>
+<section class="section-block surface-card">
+  <h2 class="card-title">开启新赛季</h2>
+  <form method="post" action="/admin/season" class="review-form">
+    <input type="hidden" name="_token" value="<?= e($csrf) ?>">
+    <input type="text" name="code" maxlength="12" placeholder="赛季代号（如 S2）" required>
+    <input type="text" name="name" maxlength="40" placeholder="赛季名称（如 S2 星海争霸季）" required>
+    <input type="number" name="days" value="30" min="7" max="180" aria-label="持续天数">
+    <button type="submit" class="btn btn-primary btn-sm">切换新赛季</button>
+  </form>
+  <div class="divider"></div>
+  <div class="table-scroll">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>代号</th>
+          <th>名称</th>
+          <th>状态</th>
+          <th>参赛人数</th>
+          <th>对局数</th>
+          <th>起止时间</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php foreach ($seasons as $s): ?>
+          <tr>
+            <td><code><?= e($s['code']) ?></code></td>
+            <td><strong><?= e($s['name']) ?></strong></td>
+            <td><span class="badge <?= (int) $s['is_active'] === 1 ? 'badge-status-published' : 'badge-status-draft' ?>"><?= (int) $s['is_active'] === 1 ? '当前' : '历史' ?></span></td>
+            <td><?= (int) $s['player_cnt'] ?></td>
+            <td><?= (int) $s['match_cnt'] ?></td>
+            <td><?= e(fmt_time($s['starts_at'])) ?> ~ <?= e(fmt_time($s['ends_at'])) ?></td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+</section>
+<?php else: ?>
     <div class="review-list">
       <?php foreach ($pendingGames as $pg): ?>
         <div class="surface-card review-card" data-testid="review-card" data-game-id="<?= (int) $pg['id'] ?>">
@@ -126,7 +166,45 @@ declare(strict_types=1);
                 <button type="submit" name="action" value="toggle_feature" class="btn btn-tonal btn-xs"><?= (int) $g['is_featured'] === 1 ? '取消精选' : '精选' ?></button>
                 <?php if ($g['status'] === 'published'): ?>
                   <button type="submit" name="action" value="takedown" class="btn btn-outline btn-xs">下架</button>
-                <?php else: ?>
+                <?php elseif ($tab === 'ranked'): ?>
+<section class="section-block surface-card">
+  <h2 class="card-title">开启新赛季</h2>
+  <form method="post" action="/admin/season" class="review-form">
+    <input type="hidden" name="_token" value="<?= e($csrf) ?>">
+    <input type="text" name="code" maxlength="12" placeholder="赛季代号（如 S2）" required>
+    <input type="text" name="name" maxlength="40" placeholder="赛季名称（如 S2 星海争霸季）" required>
+    <input type="number" name="days" value="30" min="7" max="180" aria-label="持续天数">
+    <button type="submit" class="btn btn-primary btn-sm">切换新赛季</button>
+  </form>
+  <div class="divider"></div>
+  <div class="table-scroll">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>代号</th>
+          <th>名称</th>
+          <th>状态</th>
+          <th>参赛人数</th>
+          <th>对局数</th>
+          <th>起止时间</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php foreach ($seasons as $s): ?>
+          <tr>
+            <td><code><?= e($s['code']) ?></code></td>
+            <td><strong><?= e($s['name']) ?></strong></td>
+            <td><span class="badge <?= (int) $s['is_active'] === 1 ? 'badge-status-published' : 'badge-status-draft' ?>"><?= (int) $s['is_active'] === 1 ? '当前' : '历史' ?></span></td>
+            <td><?= (int) $s['player_cnt'] ?></td>
+            <td><?= (int) $s['match_cnt'] ?></td>
+            <td><?= e(fmt_time($s['starts_at'])) ?> ~ <?= e(fmt_time($s['ends_at'])) ?></td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+</section>
+<?php else: ?>
                   <button type="submit" name="action" value="publish" class="btn btn-primary btn-xs">上架</button>
                 <?php endif; ?>
                 <button type="submit" name="action" value="delete" class="btn btn-quiet-danger btn-xs" data-confirm="确定永久删除此游戏及其云数据吗？">删除</button>
@@ -204,6 +282,44 @@ declare(strict_types=1);
       <?php endforeach; ?>
     </tbody>
   </table>
+</section>
+<?php elseif ($tab === 'ranked'): ?>
+<section class="section-block surface-card">
+  <h2 class="card-title">开启新赛季</h2>
+  <form method="post" action="/admin/season" class="review-form">
+    <input type="hidden" name="_token" value="<?= e($csrf) ?>">
+    <input type="text" name="code" maxlength="12" placeholder="赛季代号（如 S2）" required>
+    <input type="text" name="name" maxlength="40" placeholder="赛季名称（如 S2 星海争霸季）" required>
+    <input type="number" name="days" value="30" min="7" max="180" aria-label="持续天数">
+    <button type="submit" class="btn btn-primary btn-sm">切换新赛季</button>
+  </form>
+  <div class="divider"></div>
+  <div class="table-scroll">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>代号</th>
+          <th>名称</th>
+          <th>状态</th>
+          <th>参赛人数</th>
+          <th>对局数</th>
+          <th>起止时间</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php foreach ($seasons as $s): ?>
+          <tr>
+            <td><code><?= e($s['code']) ?></code></td>
+            <td><strong><?= e($s['name']) ?></strong></td>
+            <td><span class="badge <?= (int) $s['is_active'] === 1 ? 'badge-status-published' : 'badge-status-draft' ?>"><?= (int) $s['is_active'] === 1 ? '当前' : '历史' ?></span></td>
+            <td><?= (int) $s['player_cnt'] ?></td>
+            <td><?= (int) $s['match_cnt'] ?></td>
+            <td><?= e(fmt_time($s['starts_at'])) ?> ~ <?= e(fmt_time($s['ends_at'])) ?></td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
 </section>
 <?php else: ?>
 <section class="section-block surface-card table-scroll">

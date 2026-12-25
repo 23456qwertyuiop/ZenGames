@@ -24,11 +24,13 @@ final class ZenGamesDatabase
         ]);
         $pdo->exec('PRAGMA foreign_keys = ON');
         $pdo->exec('PRAGMA journal_mode = WAL');
+        $pdo->exec('PRAGMA synchronous = NORMAL');
         $pdo->exec('PRAGMA busy_timeout = 5000');
 
         $hasGames = (bool) $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='games'")->fetchColumn();
         $hasMpRooms = (bool) $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='mp_rooms'")->fetchColumn();
-        if ($isNew || !$hasGames || !$hasMpRooms) {
+        $hasRanked = (bool) $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='ranked_seasons'")->fetchColumn();
+        if ($isNew || !$hasGames || !$hasMpRooms || !$hasRanked) {
             $schema = file_get_contents(ZG_ROOT . '/src/schema.sql');
             if ($schema === false) {
                 throw new RuntimeException('Cannot read src/schema.sql');
@@ -38,6 +40,7 @@ final class ZenGamesDatabase
 
         self::$pdo = $pdo;
         self::seedOfficialShowcase($pdo);
+        self::seedActiveSeason($pdo);
 
         if ($dbPath !== ':memory:' && is_file($dbPath)) {
             @chmod($dbPath, 0600);
@@ -49,6 +52,19 @@ final class ZenGamesDatabase
     public static function resetForTest(): void
     {
         self::$pdo = null;
+    }
+
+    private static function seedActiveSeason(PDO $pdo): void
+    {
+        $cnt = (int) $pdo->query('SELECT COUNT(*) FROM ranked_seasons')->fetchColumn();
+        if ($cnt > 0) {
+            return;
+        }
+        $now = utc_now();
+        $ends = gmdate('Y-m-d H:i:s', time() + 86400 * 30);
+        $pdo->prepare(
+            'INSERT INTO ranked_seasons (code, name, starts_at, ends_at, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)'
+        )->execute(['S1', 'S1 启航巅峰季', $now, $ends, $now]);
     }
 
     private static function seedOfficialShowcase(PDO $pdo): void

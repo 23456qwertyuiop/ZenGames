@@ -19,12 +19,12 @@ $buildQuery = static function (array $override) use ($q, $category, $mode, $sort
             unset($params[$k]);
         }
     }
-    return $params === [] ? '/' : ('/?' . http_build_query($params));
+    return $params === [] ? '/arcade' : ('/arcade?' . http_build_query($params));
 };
 ?>
 <section class="store-controls" data-testid="store-controls">
   <div class="store-search-row">
-    <form method="get" action="/" class="search-bar" role="search" data-testid="search-form">
+    <form method="get" action="/arcade" class="search-bar" role="search" data-testid="search-form">
       <span class="search-ico"><?= zg_icon('search', 18) ?></span>
       <input type="search" name="q" value="<?= e($q) ?>" placeholder="搜索游戏" aria-label="搜索游戏" data-testid="search-input">
       <?php if ($category !== 'all'): ?><input type="hidden" name="category" value="<?= e($category) ?>"><?php endif; ?>
@@ -67,7 +67,7 @@ $buildQuery = static function (array $override) use ($q, $category, $mode, $sort
     <div class="empty-card">
       <div class="empty-title">暂无匹配作品</div>
       <div class="empty-actions">
-        <a class="btn btn-tonal btn-sm" href="/">全部作品</a>
+        <a class="btn btn-tonal btn-sm" href="/arcade">全部作品</a>
         <a class="btn btn-primary btn-sm" href="/studio">创建游戏</a>
       </div>
     </div>
@@ -108,7 +108,7 @@ $buildQuery = static function (array $override) use ($q, $category, $mode, $sort
 <section class="section-block" data-testid="newest-section">
   <div class="section-head">
     <h2 class="section-title">最新上架</h2>
-    <a class="text-link" href="/?sort=newest">全部</a>
+    <a class="text-link" href="/arcade?sort=newest">全部</a>
   </div>
   <div class="compact-grid">
     <?php foreach ($newestGames as $ng): ?>

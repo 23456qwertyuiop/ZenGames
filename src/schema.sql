@@ -175,3 +175,64 @@ CREATE TABLE IF NOT EXISTS mp_messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_mp_messages_room ON mp_messages(room_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS ranked_seasons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    starts_at TEXT NOT NULL,
+    ends_at TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ranked_profiles (
+    season_id INTEGER NOT NULL REFERENCES ranked_seasons(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    points INTEGER NOT NULL DEFAULT 1000,
+    peak_points INTEGER NOT NULL DEFAULT 1000,
+    matches_played INTEGER NOT NULL DEFAULT 0,
+    wins INTEGER NOT NULL DEFAULT 0,
+    podiums INTEGER NOT NULL DEFAULT 0,
+    streak INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (season_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ranked_prof_lb ON ranked_profiles(season_id, points DESC, wins DESC);
+
+CREATE TABLE IF NOT EXISTS ranked_matches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_code TEXT NOT NULL UNIQUE,
+    season_id INTEGER NOT NULL REFERENCES ranked_seasons(id) ON DELETE CASCADE,
+    track_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'waiting',
+    max_players INTEGER NOT NULL DEFAULT 5,
+    min_players INTEGER NOT NULL DEFAULT 2,
+    countdown_at_ms INTEGER NOT NULL DEFAULT 0,
+    race_start_ms INTEGER NOT NULL DEFAULT 0,
+    race_end_ms INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ranked_matches_status ON ranked_matches(status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS ranked_match_players (
+    match_id INTEGER NOT NULL REFERENCES ranked_matches(id) ON DELETE CASCADE,
+    player_key TEXT NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    display_name TEXT NOT NULL,
+    avatar_json TEXT NOT NULL,
+    is_bot INTEGER NOT NULL DEFAULT 0,
+    slot_idx INTEGER NOT NULL DEFAULT 0,
+    finished_at_ms INTEGER NOT NULL DEFAULT 0,
+    finish_rank INTEGER NOT NULL DEFAULT 0,
+    progress REAL NOT NULL DEFAULT 0,
+    points_delta INTEGER NOT NULL DEFAULT 0,
+    points_after INTEGER NOT NULL DEFAULT 1000,
+    last_seen_ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (match_id, player_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ranked_mp_match ON ranked_match_players(match_id, finish_rank ASC, progress DESC);

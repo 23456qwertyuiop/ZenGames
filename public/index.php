@@ -6,6 +6,8 @@ require_once ZG_ROOT . '/src/GameService.php';
 require_once ZG_ROOT . '/src/ZipService.php';
 require_once ZG_ROOT . '/src/ApiController.php';
 require_once ZG_ROOT . '/src/MultiplayerController.php';
+require_once ZG_ROOT . '/src/RankedTracks.php';
+require_once ZG_ROOT . '/src/RankedController.php';
 require_once ZG_ROOT . '/src/WebController.php';
 require_once ZG_ROOT . '/src/AdminController.php';
 
@@ -30,8 +32,11 @@ if ($method === 'GET' && $path === '/api/health') {
 start_zg_session();
 
 try {
-    // 公开与页面路由
-    if ($method === 'GET' && $path === '/') {
+    // 公开与页面路由（第1栏：3D 巅峰赛主玩法主页 /；第2栏：玩家自制地图 /arcade）
+    if ($method === 'GET' && ($path === '/' || $path === '/ranked')) {
+        RankedController::page();
+    }
+    if ($method === 'GET' && $path === '/arcade') {
         WebController::home();
     }
     if ($method === 'GET' && preg_match('#^/play/([A-Za-z0-9_-]+)$#', $path, $m)) {
@@ -85,6 +90,9 @@ try {
     }
     if ($method === 'POST' && $path === '/admin/user') {
         AdminController::userAction();
+    }
+    if ($method === 'POST' && $path === '/admin/season') {
+        RankedController::adminCreateSeason();
     }
 
     // 公开 / Flutter JSON API
@@ -191,6 +199,26 @@ try {
     }
     if ($method === 'POST' && preg_match('#^/api/mp/([A-Za-z0-9_-]+)/leave$#', $path, $m)) {
         MultiplayerController::leave($m[1]);
+    }
+
+    // 巅峰赛主玩法 API (2-5 人匹配 / 赛季 / 排行榜)
+    if ($method === 'GET' && $path === '/api/ranked/overview') {
+        RankedController::overview();
+    }
+    if ($method === 'POST' && $path === '/api/ranked/queue') {
+        RankedController::queue();
+    }
+    if ($method === 'POST' && $path === '/api/ranked/start') {
+        RankedController::startNow();
+    }
+    if ($method === 'POST' && $path === '/api/ranked/fill-bots') {
+        RankedController::fillBots();
+    }
+    if ($method === 'POST' && $path === '/api/ranked/sync') {
+        RankedController::sync();
+    }
+    if ($method === 'POST' && $path === '/api/ranked/leave') {
+        RankedController::leave();
     }
 
     if (str_starts_with($path, '/api/')) {
