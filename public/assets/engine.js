@@ -1,0 +1,1328 @@
+import * as THREE from './vendor/three/three.module.min.js';
+import { GLTFLoader } from './vendor/three/GLTFLoader.js';
+
+export { THREE, GLTFLoader };
+
+// ============================================================================
+// WebAudio 零外链合成音效引擎
+// ============================================================================
+export class ZenAudio {
+  constructor() {
+    this.muted = false;
+    this.ctx = null;
+  }
+
+  _ensure() {
+    if (this.muted) return null;
+    if (!this.ctx && (window.AudioContext || window.webkitAudioContext)) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AC();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  play(name) {
+    const ctx = this._ensure();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (name === 'coin') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.12);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.start(now);
+      osc.stop(now + 0.19);
+    } else if (name === 'jump') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.start(now);
+      osc.stop(now + 0.17);
+    } else if (name === 'bounce') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(840, now + 0.22);
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    } else if (name === 'hit') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(75, now + 0.22);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      osc.start(now);
+      osc.stop(now + 0.26);
+    } else if (name === 'checkpoint') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(523, now);
+      osc.frequency.setValueAtTime(659, now + 0.08);
+      osc.frequency.setValueAtTime(784, now + 0.16);
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      osc.start(now);
+      osc.stop(now + 0.34);
+    } else if (name === 'win') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523, now);
+      osc.frequency.setValueAtTime(659, now + 0.1);
+      osc.frequency.setValueAtTime(784, now + 0.2);
+      osc.frequency.setValueAtTime(1046, now + 0.3);
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+      osc.start(now);
+      osc.stop(now + 0.56);
+    } else {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(480, now);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      osc.start(now);
+      osc.stop(now + 0.09);
+    }
+  }
+}
+
+// ============================================================================
+// ZenDB 开发者云数据库客户端
+// ============================================================================
+export class ZenDBClient {
+  constructor(slug, csrf) {
+    this.slug = slug;
+    this.csrf = csrf;
+  }
+
+  async _req(url, opts = {}) {
+    const headers = Object.assign({ 'X-CSRF-Token': this.csrf }, opts.headers || {});
+    const res = await fetch(url, Object.assign({}, opts, { headers }));
+    return res.json();
+  }
+
+  get(scope, key) {
+    return this._req(`/api/db/${encodeURIComponent(this.slug)}/kv?scope=${encodeURIComponent(scope)}&key=${encodeURIComponent(key)}`);
+  }
+
+  set(scope, key, value) {
+    return this._req(`/api/db/${encodeURIComponent(this.slug)}/kv`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope, key, value }),
+    });
+  }
+
+  submitLeaderboard(board, score, meta = {}) {
+    return this._req(`/api/db/${encodeURIComponent(this.slug)}/leaderboard/${encodeURIComponent(board || 'main')}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ score, meta }),
+    });
+  }
+}
+
+// ============================================================================
+// CSP 严格兼容的 ZenScript 安全解释器（零 eval / 零 new Function）
+// ============================================================================
+export function parseZenScript(source) {
+  const handlers = { start: [], collect: [], checkpoint: [], goal: [], hazard: [] };
+  if (!source || typeof source !== 'string') return handlers;
+  const cleaned = source.replace(/\/\/[^\n]*/g, '');
+  const blockRe = /on\(\s*["']([a-zA-Z]+)["']\s*\)\s*\{([^}]*)\}/g;
+  let m;
+  while ((m = blockRe.exec(cleaned)) !== null) {
+    const ev = m[1].toLowerCase();
+    if (!handlers[ev]) continue;
+    const body = m[2];
+    const callRe = /([a-zA-Z_]+)\.([a-zA-Z_]+)\s*\(([^)]*)\)/g;
+    let c;
+    while ((c = callRe.exec(body)) !== null) {
+      const args = splitArgs(c[3]);
+      handlers[ev].push({ ns: c[1], fn: c[2], args });
+    }
+  }
+  return handlers;
+}
+
+function splitArgs(raw) {
+  const out = [];
+  let cur = '';
+  let inStr = null;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inStr) {
+      if (ch === '\\' && i + 1 < raw.length) {
+        cur += raw[++i];
+      } else if (ch === inStr) {
+        inStr = null;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"' || ch === "'") {
+      inStr = ch;
+    } else if (ch === ',') {
+      out.push(coerceArg(cur.trim()));
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim() !== '') out.push(coerceArg(cur.trim()));
+  return out;
+}
+
+function coerceArg(s) {
+  if (s === 'true') return true;
+  if (s === 'false') return false;
+  if (s !== '' && !Number.isNaN(Number(s))) return Number(s);
+  return s;
+}
+
+// ============================================================================
+// 统一 3D 角色模型构造（ZenAvatar — Roblox 风格模块化关节人形）
+// ============================================================================
+export function buildZenAvatar3D(colors = {}) {
+  const c = Object.assign({
+    headColor: '#f5cfa0',
+    torsoColor: '#1873d3',
+    armColor: '#2b86e6',
+    legColor: '#243447',
+    visorColor: '#141c24',
+    accessory: 'none',
+  }, colors);
+
+  const root = new THREE.Group();
+  const mat = (hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.45, metalness: 0.08 });
+
+  // 腿部（含关节 pivot 方便走路摆动）
+  const legGeo = new THREE.BoxGeometry(0.32, 0.72, 0.34);
+  const legLGroup = new THREE.Group();
+  legLGroup.position.set(-0.2, 0.72, 0);
+  const legL = new THREE.Mesh(legGeo, mat(c.legColor));
+  legL.position.y = -0.36;
+  legL.castShadow = true;
+  legLGroup.add(legL);
+
+  const legRGroup = new THREE.Group();
+  legRGroup.position.set(0.2, 0.72, 0);
+  const legR = new THREE.Mesh(legGeo, mat(c.legColor));
+  legR.position.y = -0.36;
+  legR.castShadow = true;
+  legRGroup.add(legR);
+
+  // 躯干
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.86, 0.46), mat(c.torsoColor));
+  torso.position.y = 1.15;
+  torso.castShadow = true;
+
+  // 双臂
+  const armGeo = new THREE.BoxGeometry(0.26, 0.76, 0.28);
+  const armLGroup = new THREE.Group();
+  armLGroup.position.set(-0.56, 1.52, 0);
+  const armL = new THREE.Mesh(armGeo, mat(c.armColor));
+  armL.position.y = -0.34;
+  armL.castShadow = true;
+  armLGroup.add(armL);
+
+  const armRGroup = new THREE.Group();
+  armRGroup.position.set(0.56, 1.52, 0);
+  const armR = new THREE.Mesh(armGeo, mat(c.armColor));
+  armR.position.y = -0.34;
+  armR.castShadow = true;
+  armRGroup.add(armR);
+
+  // 头部 + 面镜
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.88, 0);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.58, 0.6), mat(c.headColor));
+  head.castShadow = true;
+  headGroup.add(head);
+
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.08), mat(c.visorColor));
+  visor.position.set(0, 0.04, -0.29);
+  headGroup.add(visor);
+
+  // 头饰/饰品
+  if (c.accessory === 'cap') {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.18, 0.68), mat(c.torsoColor));
+    cap.position.set(0, 0.34, 0);
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.06, 0.32), mat(c.torsoColor));
+    brim.position.set(0, 0.26, -0.38);
+    headGroup.add(cap, brim);
+  } else if (c.accessory === 'crown') {
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.22, 6), new THREE.MeshStandardMaterial({ color: '#f5b301', metalness: 0.5, roughness: 0.25 }));
+    crown.position.set(0, 0.38, 0);
+    headGroup.add(crown);
+  } else if (c.accessory === 'halo') {
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.05, 8, 24), new THREE.MeshStandardMaterial({ color: '#f5b301', emissive: '#f5b301', emissiveIntensity: 0.4 }));
+    halo.rotation.x = Math.PI / 2;
+    halo.position.set(0, 0.48, 0);
+    headGroup.add(halo);
+  } else if (c.accessory === 'backpack') {
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.62, 0.26), mat('#8f5c00'));
+    pack.position.set(0, 1.18, 0.34);
+    pack.castShadow = true;
+    root.add(pack);
+  }
+
+  root.add(legLGroup, legRGroup, torso, armLGroup, armRGroup, headGroup);
+  root.userData.parts = { legLGroup, legRGroup, armLGroup, armRGroup, headGroup };
+  return root;
+}
+
+// ============================================================================
+// 共享 3D 场景对象网格工厂（供游玩引擎与编辑器复用）
+// ============================================================================
+const gltfLoader = new GLTFLoader();
+
+export function createSceneObject3D(def, onModelLoaded) {
+  const type = def.type || 'box';
+  const color = def.color || '#1873d3';
+  const pos = Array.isArray(def.position) ? def.position : [0, 0, 0];
+  const rot = Array.isArray(def.rotation) ? def.rotation : [0, 0, 0];
+  const scl = Array.isArray(def.scale) ? def.scale : [1, 1, 1];
+
+  let obj;
+  if (type === 'sphere') {
+    obj = new THREE.Mesh(
+      new THREE.SphereGeometry(0.5, 24, 18),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.1 })
+    );
+  } else if (type === 'cylinder') {
+    obj = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.5, 0.5, 1, 20),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.1 })
+    );
+  } else if (type === 'coin') {
+    obj = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.55, 0),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.25, metalness: 0.55, roughness: 0.2 })
+    );
+  } else if (type === 'hazard') {
+    obj = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color, emissive: '#a81810', emissiveIntensity: 0.4, roughness: 0.3 })
+    );
+  } else if (type === 'goal') {
+    const grp = new THREE.Group();
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.1, 12, 24),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.4, metalness: 0.45, roughness: 0.2 })
+    );
+    const core = new THREE.Mesh(
+      new THREE.CircleGeometry(0.36, 20),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, side: THREE.DoubleSide })
+    );
+    grp.add(ring, core);
+    obj = grp;
+  } else if (type === 'tree') {
+    const grp = new THREE.Group();
+    const trunk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.38, 2.0, 10),
+      new THREE.MeshStandardMaterial({ color: '#7a5230', roughness: 0.8 })
+    );
+    trunk.position.y = 1.0;
+    trunk.castShadow = true;
+    const crown1 = new THREE.Mesh(
+      new THREE.ConeGeometry(1.5, 2.2, 10),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.7 })
+    );
+    crown1.position.y = 2.6;
+    crown1.castShadow = true;
+    const crown2 = new THREE.Mesh(
+      new THREE.ConeGeometry(1.1, 1.8, 10),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.7 })
+    );
+    crown2.position.y = 3.8;
+    crown2.castShadow = true;
+    grp.add(trunk, crown1, crown2);
+    obj = grp;
+  } else if (type === 'npc') {
+    const grp = buildZenAvatar3D({
+      headColor: '#f5cfa0',
+      torsoColor: color,
+      armColor: color,
+      legColor: '#25303b',
+      visorColor: '#ffffff',
+      accessory: 'halo',
+    });
+    obj = grp;
+  } else if (type === 'light') {
+    const grp = new THREE.Group();
+    const bulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.35, 14, 14),
+      new THREE.MeshBasicMaterial({ color })
+    );
+    const pt = new THREE.PointLight(color, Number(def.props?.intensity ?? 2.2), Number(def.props?.distance ?? 24));
+    grp.add(bulb, pt);
+    obj = grp;
+  } else if (type === 'model_glb' && def.props?.modelUrl) {
+    const grp = new THREE.Group();
+    const placeholder = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color, wireframe: true })
+    );
+    grp.add(placeholder);
+    gltfLoader.load(
+      def.props.modelUrl,
+      (gltf) => {
+        grp.remove(placeholder);
+        const mRoot = gltf.scene;
+        mRoot.traverse((n) => {
+          if (n.isMesh) {
+            n.castShadow = true;
+            n.receiveShadow = true;
+          }
+        });
+        grp.add(mRoot);
+        if (onModelLoaded) onModelLoaded(grp);
+      },
+      undefined,
+      () => {}
+    );
+    obj = grp;
+  } else {
+    const emissive = type === 'bounce' ? '#0d5e3a' : (type === 'checkpoint' ? '#0a4a3c' : '#000000');
+    obj = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({
+        color,
+        emissive,
+        emissiveIntensity: emissive === '#000000' ? 0 : 0.2,
+        roughness: 0.48,
+        metalness: 0.08,
+      })
+    );
+  }
+
+  obj.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      child.userData.objectId = def.id;
+    }
+  });
+  obj.userData.objectId = def.id;
+  obj.userData.def = def;
+  obj.position.set(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0);
+  obj.rotation.set(Number(rot[0]) || 0, Number(rot[1]) || 0, Number(rot[2]) || 0);
+  if (type !== 'npc') {
+    obj.scale.set(Number(scl[0]) || 1, Number(scl[1]) || 1, Number(scl[2]) || 1);
+  } else {
+    const s = Number(scl[0]) || 1;
+    obj.scale.set(s, s, s);
+  }
+  return obj;
+}
+
+// ============================================================================
+// 统一运行态引擎（支持 3D Three.js 与 2D Canvas 物理）
+// ============================================================================
+export class ZenRuntime {
+  constructor(container, config, callbacks = {}) {
+    this.container = container;
+    this.config = config;
+    this.sceneData = JSON.parse(JSON.stringify(config.scene || {}));
+    this.callbacks = callbacks;
+    this.audio = new ZenAudio();
+    this.db = new ZenDBClient(config.slug || '', config.csrf || '');
+    this.scriptHandlers = parseZenScript(this.sceneData.script || '');
+
+    this.keys = new Set();
+    this.virtualKeys = new Set();
+    this.score = 0;
+    this.coins = 0;
+    this.elapsed = 0;
+    this.won = false;
+    this.destroyed = false;
+    this.rafId = 0;
+    this.lastTs = 0;
+
+    this.mode = (this.sceneData.mode === '2d' || config.engineMode === '2d') ? '2d' : '3d';
+    this.cameraMode = (this.sceneData.camera && this.sceneData.camera.mode) || (this.mode === '2d' ? 'side_2d' : 'third_person');
+
+    this._onKeyDown = (e) => this._handleKey(e, true);
+    this._onKeyUp = (e) => this._handleKey(e, false);
+    window.addEventListener('keydown', this._onKeyDown);
+    window.addEventListener('keyup', this._onKeyUp);
+
+    if (this.mode === '3d') {
+      this._init3D();
+    } else {
+      this._init2D();
+    }
+
+    this._emitEvent('start');
+    this.lastTs = performance.now();
+    this._loop(this.lastTs);
+  }
+
+  _log(msg) {
+    if (this.callbacks.onLog) this.callbacks.onLog(msg);
+  }
+
+  _toast(msg) {
+    if (window.ZenGamesUI && window.ZenGamesUI.toast) {
+      window.ZenGamesUI.toast(msg);
+    }
+    this._log('[提示] ' + msg);
+  }
+
+  _dialog(msg) {
+    if (this.callbacks.onDialog) this.callbacks.onDialog(msg);
+    else this._toast(msg);
+  }
+
+  _handleKey(e, down) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) {
+      return;
+    }
+    const k = e.code;
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) {
+      e.preventDefault();
+    }
+    if (down) {
+      this.keys.add(k);
+      if (k === 'KeyV' && this.mode === '3d' && this.sceneData.camera?.allowSwitch !== false) {
+        this.cycleCameraMode();
+      }
+    } else {
+      this.keys.delete(k);
+    }
+  }
+
+  setVirtualKey(name, pressed) {
+    if (pressed) this.virtualKeys.add(name);
+    else this.virtualKeys.delete(name);
+  }
+
+  _isPressed(dir) {
+    if (dir === 'up') return this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.virtualKeys.has('up');
+    if (dir === 'down') return this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.virtualKeys.has('down');
+    if (dir === 'left') return this.keys.has('KeyA') || this.keys.has('ArrowLeft') || this.virtualKeys.has('left');
+    if (dir === 'right') return this.keys.has('KeyD') || this.keys.has('ArrowRight') || this.virtualKeys.has('right');
+    if (dir === 'jump') return this.keys.has('Space') || this.virtualKeys.has('jump');
+    return false;
+  }
+
+  setMuted(muted) {
+    this.audio.muted = !!muted;
+  }
+
+  cycleCameraMode() {
+    if (this.mode !== '3d') return this.cameraMode;
+    const order = ['third_person', 'first_person', 'top_down'];
+    const idx = order.indexOf(this.cameraMode);
+    this.cameraMode = order[(idx + 1) % order.length];
+    if (this.avatar3D && this.avatar3D.userData.parts) {
+      this.avatar3D.userData.parts.headGroup.visible = (this.cameraMode !== 'first_person');
+    }
+    if (this.callbacks.onCameraChange) this.callbacks.onCameraChange(this.cameraMode);
+    this._toast('视角已切换：' + ({ third_person: '第三人称', first_person: '第一人称', top_down: '俯视视角', fixed: '固定机位' }[this.cameraMode] || this.cameraMode));
+    return this.cameraMode;
+  }
+
+  reset() {
+    this.score = 0;
+    this.coins = 0;
+    this.elapsed = 0;
+    this.won = false;
+    if (this.mode === '3d') {
+      this.respawnPos.copy(this.initialSpawnPos);
+      this.playerPos.copy(this.initialSpawnPos);
+      this.playerVel.set(0, 0, 0);
+      this.runtimeItems3D.forEach((it) => {
+        if (it.def.type === 'coin') {
+          it.collected = false;
+          it.mesh.visible = true;
+        }
+      });
+    } else {
+      this.p2d.x = this.spawn2d.x;
+      this.p2d.y = this.spawn2d.y;
+      this.p2d.vx = 0;
+      this.p2d.vy = 0;
+      this.respawn2d = { x: this.spawn2d.x, y: this.spawn2d.y };
+      this.items2d.forEach((it) => {
+        if (it.type === 'coin') it.collected = false;
+      });
+    }
+    this._emitHud();
+    this._toast('已重置本局');
+  }
+
+  _emitHud() {
+    if (this.callbacks.onHud) {
+      this.callbacks.onHud({
+        score: Math.round(this.score),
+        coins: this.coins,
+        elapsed: this.elapsed,
+        cameraMode: this.cameraMode,
+      });
+    }
+  }
+
+  _emitEvent(eventName) {
+    // 1. 触发可视化规则
+    const triggers = Array.isArray(this.sceneData.triggers) ? this.sceneData.triggers : [];
+    const mapKey = { start: 'onStart', collect: 'onCollect', checkpoint: 'onCheckpoint', goal: 'onGoal', hazard: 'onHazard' }[eventName];
+    triggers.forEach((tr) => {
+      if (tr.event !== mapKey) return;
+      if (tr.action === 'toast' && tr.value) this._toast(String(tr.value));
+      else if (tr.action === 'dialog' && tr.value) this._dialog(String(tr.value));
+      else if (tr.action === 'sound') this.audio.play(String(tr.value || 'coin'));
+      else if (tr.action === 'addScore') this.score += Number(tr.value) || 0;
+      else if (tr.action === 'submitLeaderboard') this._submitBoard(String(tr.value || 'main'));
+      else if (tr.action === 'saveData') this.db.set('player', String(tr.value || 'progress'), { score: this.score, at: Date.now() }).catch(() => {});
+    });
+
+    // 2. 触发 ZenScript 语句
+    const calls = this.scriptHandlers[eventName] || [];
+    calls.forEach((c) => {
+      if (c.ns === 'ui') {
+        if (c.fn === 'toast') this._toast(c.args[0] ?? '');
+        else if (c.fn === 'dialog') this._dialog(c.args[0] ?? '');
+        else if (c.fn === 'addScore') this.score += Number(c.args[0]) || 0;
+      } else if (c.ns === 'audio' && c.fn === 'play') {
+        this.audio.play(String(c.args[0] || 'coin'));
+      } else if (c.ns === 'leaderboard' && c.fn === 'submit') {
+        this._submitBoard(String(c.args[0] || 'main'));
+      } else if (c.ns === 'db' && c.fn === 'set') {
+        const scope = String(c.args[0] || 'player');
+        const key = String(c.args[1] || 'state');
+        const val = c.args[2] !== undefined ? c.args[2] : true;
+        this.db.set(scope === 'global' ? 'player' : scope, key, val).catch(() => {});
+      } else if (c.ns === 'player') {
+        if (c.fn === 'setSpeed') this.moveSpeed = Math.max(1, Number(c.args[0]) || this.moveSpeed);
+        if (c.fn === 'setJump') this.jumpForce = Math.max(0, Number(c.args[0]) || this.jumpForce);
+        if (c.fn === 'setCamera' && c.args[0]) this.cameraMode = String(c.args[0]);
+      }
+    });
+  }
+
+  _submitBoard(board) {
+    if (!this.config.slug) return;
+    this.db.submitLeaderboard(board, Math.round(this.score), { coins: this.coins, time: Number(this.elapsed.toFixed(1)) })
+      .then((r) => {
+        if (r && r.ok) {
+          this._log(`[ZenDB] 排行榜 ${board} 已记录分数：${Math.round(this.score)}`);
+          if (this.callbacks.onLeaderboardUpdated) this.callbacks.onLeaderboardUpdated();
+        }
+      })
+      .catch(() => {});
+  }
+
+  // -------------------- 3D Three.js 运行态 --------------------
+  _init3D() {
+    this.container.innerHTML = '';
+    const w = this.container.clientWidth || 800;
+    const h = this.container.clientHeight || 450;
+
+    const world = this.sceneData.world || {};
+    this.scene = new THREE.Scene();
+    const skyColor = world.skyColor || '#cfe6ff';
+    this.scene.background = new THREE.Color(skyColor);
+    const fogDensity = Number(world.fogDensity ?? 0.006);
+    if (fogDensity > 0) {
+      this.scene.fog = new THREE.FogExp2(world.fogColor || skyColor, fogDensity);
+    }
+
+    this.camera = new THREE.PerspectiveCamera(Number(this.sceneData.camera?.fov ?? 60), w / h, 0.1, 400);
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.container.appendChild(this.renderer.domElement);
+
+    const hemi = new THREE.HemisphereLight(world.ambientColor || '#e8f3ff', '#7c93ad', Number(world.ambientIntensity ?? 0.85));
+    this.scene.add(hemi);
+    const sun = new THREE.DirectionalLight(world.sunColor || '#ffffff', Number(world.sunIntensity ?? 1.1));
+    sun.position.set(24, 38, 22);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.near = 2;
+    sun.shadow.camera.far = 140;
+    const d = 48;
+    sun.shadow.camera.left = -d;
+    sun.shadow.camera.right = d;
+    sun.shadow.camera.top = d;
+    sun.shadow.camera.bottom = -d;
+    this.scene.add(sun);
+
+    this.gravity = Number(world.gravity ?? -24);
+    this.fallResetY = Number(world.fallResetY ?? -14);
+    const avCfg = this.sceneData.avatar || {};
+    this.moveSpeed = Number(avCfg.speed ?? 8.2);
+    this.jumpForce = Number(avCfg.jumpForce ?? 11.0);
+    const avColors = (avCfg.usePlayerAvatar !== false && this.config.playerAvatar)
+      ? this.config.playerAvatar
+      : (avCfg.defaultColors || {});
+    this.avatar3D = buildZenAvatar3D(avColors);
+    const avScale = Number(avCfg.scale ?? 1.0);
+    this.avatar3D.scale.setScalar(avScale);
+    this.scene.add(this.avatar3D);
+    if (this.cameraMode === 'first_person' && this.avatar3D.userData.parts) {
+      this.avatar3D.userData.parts.headGroup.visible = false;
+    }
+
+    this.runtimeItems3D = [];
+    this.initialSpawnPos = new THREE.Vector3(0, 2.2, 0);
+    const objects = Array.isArray(this.sceneData.objects) ? this.sceneData.objects : [];
+    objects.forEach((def) => {
+      const mesh = createSceneObject3D(def);
+      this.scene.add(mesh);
+      const basePos = mesh.position.clone();
+      const item = {
+        def,
+        mesh,
+        basePos,
+        prevPos: basePos.clone(),
+        collected: false,
+        npcCooldown: 0,
+      };
+      this.runtimeItems3D.push(item);
+      if (def.type === 'spawn') {
+        const sy = Number((def.scale && def.scale[1]) || 1);
+        this.initialSpawnPos.set(basePos.x, basePos.y + sy * 0.5 + 0.3, basePos.z);
+      }
+    });
+
+    this.respawnPos = this.initialSpawnPos.clone();
+    this.playerPos = this.initialSpawnPos.clone();
+    this.playerVel = new THREE.Vector3();
+    this.playerYaw = 0;
+    this.camYaw = 0;
+    this.camPitch = 0.32;
+    this.grounded = false;
+    this.walkPhase = 0;
+    this.avatar3D.position.copy(this.playerPos);
+
+    // 鼠标拖拽旋转第三人称视角（左键/右键均支持在画布上拖转）
+    this.draggingCam = false;
+    this.lastPtr = { x: 0, y: 0 };
+    const dom = this.renderer.domElement;
+    dom.addEventListener('contextmenu', (e) => e.preventDefault());
+    dom.addEventListener('pointerdown', (e) => {
+      this.draggingCam = true;
+      this.lastPtr = { x: e.clientX, y: e.clientY };
+    });
+    this._onPtrMove = (e) => {
+      if (!this.draggingCam) return;
+      const dx = e.clientX - this.lastPtr.x;
+      const dy = e.clientY - this.lastPtr.y;
+      this.lastPtr = { x: e.clientX, y: e.clientY };
+      this.camYaw -= dx * 0.0065;
+      this.camPitch = Math.max(-0.2, Math.min(1.25, this.camPitch + dy * 0.005));
+    };
+    this._onPtrUp = () => { this.draggingCam = false; };
+    window.addEventListener('pointermove', this._onPtrMove);
+    window.addEventListener('pointerup', this._onPtrUp);
+
+    this._resizeObserver = new ResizeObserver(() => {
+      if (this.destroyed || !this.renderer) return;
+      const nw = this.container.clientWidth || 800;
+      const nh = this.container.clientHeight || 450;
+      this.camera.aspect = nw / nh;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(nw, nh);
+    });
+    this._resizeObserver.observe(this.container);
+  }
+
+  _step3D(dt) {
+    // 1. 移动平台与收集物动画
+    for (const it of this.runtimeItems3D) {
+      it.prevPos.copy(it.mesh.position);
+      if (it.def.type === 'moving') {
+        const axis = it.def.props?.axis || 'x';
+        const range = Number(it.def.props?.range ?? 4);
+        const speed = Number(it.def.props?.speed ?? 1.5);
+        const offset = Math.sin(this.elapsed * speed) * range;
+        it.mesh.position.copy(it.basePos);
+        if (axis === 'y') it.mesh.position.y += offset;
+        else if (axis === 'z') it.mesh.position.z += offset;
+        else it.mesh.position.x += offset;
+      } else if (it.def.type === 'coin' && !it.collected) {
+        it.mesh.rotation.y += dt * 2.4;
+        it.mesh.position.y = it.basePos.y + Math.sin(this.elapsed * 3.2) * 0.16;
+      } else if (it.def.type === 'goal') {
+        it.mesh.rotation.y += dt * 1.1;
+      }
+      if (it.npcCooldown > 0) it.npcCooldown -= dt;
+    }
+
+    // 2. 玩家移动输入（基于相机朝向）
+    let ix = 0;
+    let iz = 0;
+    if (this._isPressed('up')) iz -= 1;
+    if (this._isPressed('down')) iz += 1;
+    if (this._isPressed('left')) ix -= 1;
+    if (this._isPressed('right')) ix += 1;
+
+    let moving = false;
+    if (ix !== 0 || iz !== 0) {
+      const len = Math.hypot(ix, iz);
+      ix /= len;
+      iz /= len;
+      const sin = Math.sin(this.camYaw);
+      const cos = Math.cos(this.camYaw);
+      const wx = ix * cos + iz * sin;
+      const wz = -ix * sin + iz * cos;
+      this.playerVel.x = wx * this.moveSpeed;
+      this.playerVel.z = wz * this.moveSpeed;
+      this.playerYaw = Math.atan2(-wx, -wz);
+      moving = true;
+    } else {
+      this.playerVel.x *= Math.max(0, 1 - dt * 12);
+      this.playerVel.z *= Math.max(0, 1 - dt * 12);
+    }
+
+    if (this.grounded && this._isPressed('jump')) {
+      this.playerVel.y = this.jumpForce;
+      this.grounded = false;
+      this.audio.play('jump');
+    }
+
+    this.playerVel.y += this.gravity * dt;
+    const prevY = this.playerPos.y;
+    this.playerPos.x += this.playerVel.x * dt;
+    this.playerPos.z += this.playerVel.z * dt;
+    this.playerPos.y += this.playerVel.y * dt;
+
+    // 3. AABB 碰撞与互动检测
+    const pHalf = 0.42;
+    const pHeight = 2.1;
+    this.grounded = false;
+
+    for (const it of this.runtimeItems3D) {
+      const def = it.def;
+      if (def.type === 'light') continue;
+      if (def.type === 'coin' && it.collected) continue;
+
+      const s = def.scale || [1, 1, 1];
+      let hx = (Number(s[0]) || 1) * 0.5;
+      let hy = (Number(s[1]) || 1) * 0.5;
+      let hz = (Number(s[2]) || 1) * 0.5;
+      let cy = it.mesh.position.y;
+      if (def.type === 'tree') {
+        hx = 0.5; hy = 1.6; hz = 0.5; cy = it.mesh.position.y + 1.6;
+      } else if (def.type === 'npc') {
+        hx = 0.6; hy = 1.1; hz = 0.6; cy = it.mesh.position.y + 1.0;
+      }
+
+      const cx = it.mesh.position.x;
+      const cz = it.mesh.position.z;
+
+      const overlapX = Math.abs(this.playerPos.x - cx) < (hx + pHalf);
+      const overlapZ = Math.abs(this.playerPos.z - cz) < (hz + pHalf);
+      const topY = cy + hy;
+      const botY = cy - hy;
+      const overlapY = (this.playerPos.y < topY) && (this.playerPos.y + pHeight > botY);
+
+      if (overlapX && overlapZ && overlapY) {
+        if (def.type === 'coin') {
+          it.collected = true;
+          it.mesh.visible = false;
+          this.coins += 1;
+          this.score += Number(def.props?.points ?? 100);
+          this.audio.play('coin');
+          this._emitEvent('collect');
+          continue;
+        }
+        if (def.type === 'hazard') {
+          this.audio.play('hit');
+          this.playerPos.copy(this.respawnPos);
+          this.playerVel.set(0, 0, 0);
+          this._emitEvent('hazard');
+          this._toast('触碰陷阱，已回到检查点');
+          continue;
+        }
+        if (def.type === 'goal' && !this.won) {
+          this.won = true;
+          this.score += Number(def.props?.bonus ?? 300);
+          this.audio.play('win');
+          this._emitEvent('goal');
+          continue;
+        }
+        if (def.type === 'npc' && it.npcCooldown <= 0) {
+          it.npcCooldown = 5.0;
+          const msg = def.props?.dialog || `你好，我是 ${def.name || '向导'}！`;
+          this._dialog(`${def.name || 'NPC'}：${msg}`);
+        }
+      }
+
+      if (def.collider === false || def.type === 'coin' || def.type === 'hazard' || def.type === 'goal') {
+        continue;
+      }
+
+      if (overlapX && overlapZ && overlapY) {
+        // 优先判断是否落在平台顶面
+        if (prevY >= topY - 0.35 && this.playerVel.y <= 0) {
+          this.playerPos.y = topY;
+          this.playerVel.y = 0;
+          this.grounded = true;
+          // 跟随移动平台位移
+          if (def.type === 'moving') {
+            this.playerPos.x += (it.mesh.position.x - it.prevPos.x);
+            this.playerPos.z += (it.mesh.position.z - it.prevPos.z);
+          }
+          if (def.type === 'bounce') {
+            this.playerVel.y = Number(def.props?.power ?? 18);
+            this.grounded = false;
+            this.audio.play('bounce');
+          } else if (def.type === 'checkpoint') {
+            const newSp = new THREE.Vector3(cx, topY + 0.3, cz);
+            if (this.respawnPos.distanceTo(newSp) > 0.5) {
+              this.respawnPos.copy(newSp);
+              this.audio.play('checkpoint');
+              this._emitEvent('checkpoint');
+              this._toast('已激活检查点：' + (def.name || '检查点'));
+            }
+          }
+        } else if (prevY + pHeight <= botY + 0.25 && this.playerVel.y > 0) {
+          this.playerPos.y = botY - pHeight;
+          this.playerVel.y = 0;
+        } else {
+          // 水平推开
+          const dx = this.playerPos.x - cx;
+          const dz = this.playerPos.z - cz;
+          const penX = (hx + pHalf) - Math.abs(dx);
+          const penZ = (hz + pHalf) - Math.abs(dz);
+          if (penX < penZ) {
+            this.playerPos.x += dx >= 0 ? penX : -penX;
+          } else {
+            this.playerPos.z += dz >= 0 ? penZ : -penZ;
+          }
+        }
+      }
+    }
+
+    // 掉落重置
+    if (this.playerPos.y < this.fallResetY) {
+      this.audio.play('hit');
+      this.playerPos.copy(this.respawnPos);
+      this.playerVel.set(0, 0, 0);
+    }
+
+    // 4. 更新统一角色姿态与行走动画
+    this.avatar3D.position.copy(this.playerPos);
+    this.avatar3D.rotation.y = this.playerYaw;
+    const parts = this.avatar3D.userData.parts;
+    if (parts) {
+      if (moving && this.grounded) {
+        this.walkPhase += dt * 10;
+        const swing = Math.sin(this.walkPhase) * 0.65;
+        parts.legLGroup.rotation.x = swing;
+        parts.legRGroup.rotation.x = -swing;
+        parts.armLGroup.rotation.x = -swing * 0.8;
+        parts.armRGroup.rotation.x = swing * 0.8;
+      } else if (!this.grounded) {
+        parts.legLGroup.rotation.x = 0.35;
+        parts.legRGroup.rotation.x = -0.25;
+        parts.armLGroup.rotation.x = -0.6;
+        parts.armRGroup.rotation.x = -0.6;
+      } else {
+        parts.legLGroup.rotation.x *= 0.8;
+        parts.legRGroup.rotation.x *= 0.8;
+        parts.armLGroup.rotation.x *= 0.8;
+        parts.armRGroup.rotation.x *= 0.8;
+      }
+    }
+
+    // 5. 更新镜头位置（支持第三人称、第一人称、俯视、固定机位）
+    const camCfg = this.sceneData.camera || {};
+    const dist = Number(camCfg.distance ?? 9.5);
+    const height = Number(camCfg.height ?? 4.2);
+    if (this.cameraMode === 'first_person') {
+      this.camera.position.set(this.playerPos.x, this.playerPos.y + 1.85, this.playerPos.z);
+      const lookX = this.playerPos.x - Math.sin(this.camYaw) * 8;
+      const lookY = this.playerPos.y + 1.85 - Math.sin(this.camPitch) * 6;
+      const lookZ = this.playerPos.z - Math.cos(this.camYaw) * 8;
+      this.camera.lookAt(lookX, lookY, lookZ);
+    } else if (this.cameraMode === 'top_down') {
+      const target = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 18, this.playerPos.z + 10);
+      this.camera.position.lerp(target, Math.min(1, dt * 8));
+      this.camera.lookAt(this.playerPos.x, this.playerPos.y + 1.0, this.playerPos.z);
+    } else if (this.cameraMode === 'fixed') {
+      this.camera.position.set(0, 14, 18);
+      this.camera.lookAt(this.playerPos.x, this.playerPos.y + 1.2, this.playerPos.z);
+    } else {
+      // third_person 默认第三人称跟随
+      const desired = new THREE.Vector3(
+        this.playerPos.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist,
+        this.playerPos.y + height + Math.sin(this.camPitch) * dist * 0.6,
+        this.playerPos.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist
+      );
+      this.camera.position.lerp(desired, Math.min(1, dt * 10));
+      this.camera.lookAt(this.playerPos.x, this.playerPos.y + 1.5, this.playerPos.z);
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  // -------------------- 2D Canvas 运行态 --------------------
+  _init2D() {
+    this.container.innerHTML = '';
+    this.canvas2d = document.createElement('canvas');
+    this.ctx2d = this.canvas2d.getContext('2d');
+    this.container.appendChild(this.canvas2d);
+
+    const world = this.sceneData.world || {};
+    this.world2d = {
+      width: Number(world.width ?? 1600),
+      height: Number(world.height ?? 720),
+      skyColor: world.skyColor || '#e8f3ff',
+      gravity: Number(world.gravity ?? (this.cameraMode === 'top_down' ? 0 : 1350)),
+    };
+    const avCfg = this.sceneData.avatar || {};
+    this.moveSpeed = Number(avCfg.speed ?? 300);
+    this.jumpForce = Number(avCfg.jumpForce ?? 580);
+    this.avatarColors2d = (avCfg.usePlayerAvatar !== false && this.config.playerAvatar)
+      ? this.config.playerAvatar
+      : (avCfg.defaultColors || {});
+
+    this.items2d = (Array.isArray(this.sceneData.objects) ? this.sceneData.objects : []).map((o) => ({
+      ...o,
+      baseX: Number(o.x) || 0,
+      baseY: Number(o.y) || 0,
+      x: Number(o.x) || 0,
+      y: Number(o.y) || 0,
+      w: Number(o.w) || 48,
+      h: Number(o.h) || 48,
+      prevX: Number(o.x) || 0,
+      prevY: Number(o.y) || 0,
+      collected: false,
+      npcCooldown: 0,
+    }));
+
+    const sp = this.items2d.find((i) => i.type === 'spawn');
+    this.spawn2d = sp ? { x: sp.x + 6, y: sp.y - 6 } : { x: 80, y: 420 };
+    this.respawn2d = { ...this.spawn2d };
+    this.p2d = { x: this.spawn2d.x, y: this.spawn2d.y, w: 34, h: 48, vx: 0, vy: 0, grounded: false, facing: 1, walk: 0 };
+    this.cam2d = { x: 0, y: 0 };
+
+    this._resize2D();
+    this._resizeObserver = new ResizeObserver(() => this._resize2D());
+    this._resizeObserver.observe(this.container);
+  }
+
+  _resize2D() {
+    if (this.destroyed || !this.canvas2d) return;
+    const w = this.container.clientWidth || 800;
+    const h = this.container.clientHeight || 450;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.canvas2d.width = Math.round(w * dpr);
+    this.canvas2d.height = Math.round(h * dpr);
+    this.view2dW = w;
+    this.view2dH = h;
+    this.dpr2d = dpr;
+  }
+
+  _step2D(dt) {
+    const isTopDown = (this.cameraMode === 'top_down' || this.world2d.gravity === 0);
+    // 移动平台更新
+    for (const it of this.items2d) {
+      it.prevX = it.x;
+      it.prevY = it.y;
+      if (it.type === 'moving') {
+        const axis = it.props?.axis || 'x';
+        const range = Number(it.props?.range ?? 120);
+        const speed = Number(it.props?.speed ?? 1.8);
+        const off = Math.sin(this.elapsed * speed) * range;
+        if (axis === 'y') it.y = it.baseY + off;
+        else it.x = it.baseX + off;
+      }
+      if (it.npcCooldown > 0) it.npcCooldown -= dt;
+    }
+
+    const p = this.p2d;
+    let mx = 0;
+    let my = 0;
+    if (this._isPressed('left')) { mx -= 1; p.facing = -1; }
+    if (this._isPressed('right')) { mx += 1; p.facing = 1; }
+    if (isTopDown) {
+      if (this._isPressed('up')) my -= 1;
+      if (this._isPressed('down')) my += 1;
+      if (mx !== 0 && my !== 0) { mx *= 0.707; my *= 0.707; }
+      p.vx = mx * this.moveSpeed;
+      p.vy = my * this.moveSpeed;
+    } else {
+      p.vx = mx * this.moveSpeed;
+      if (p.grounded && (this._isPressed('jump') || this._isPressed('up'))) {
+        p.vy = -this.jumpForce;
+        p.grounded = false;
+        this.audio.play('jump');
+      }
+      p.vy += this.world2d.gravity * dt;
+    }
+
+    if (Math.abs(p.vx) > 5 || (isTopDown && Math.abs(p.vy) > 5)) {
+      p.walk += dt * 11;
+    }
+
+    // X 轴移动与碰撞
+    p.x += p.vx * dt;
+    p.x = Math.max(0, Math.min(this.world2d.width - p.w, p.x));
+    for (const it of this.items2d) {
+      if (!it.collider) continue;
+      if (aabb2d(p, it)) {
+        if (p.vx > 0) p.x = it.x - p.w;
+        else if (p.vx < 0) p.x = it.x + it.w;
+      }
+    }
+
+    // Y 轴移动与碰撞
+    const prevBottom = p.y + p.h;
+    p.y += p.vy * dt;
+    p.grounded = false;
+    for (const it of this.items2d) {
+      if (!it.collider) continue;
+      if (aabb2d(p, it)) {
+        if (p.vy >= 0 && (!isTopDown && prevBottom <= it.y + 18)) {
+          p.y = it.y - p.h;
+          p.vy = 0;
+          p.grounded = true;
+          if (it.type === 'moving') {
+            p.x += (it.x - it.prevX);
+          }
+          if (it.type === 'bounce') {
+            p.vy = -Number(it.props?.power ?? 820);
+            p.grounded = false;
+            this.audio.play('bounce');
+          }
+        } else if (p.vy < 0) {
+          p.y = it.y + it.h;
+          p.vy = 0;
+        } else if (isTopDown) {
+          if (p.vy > 0) p.y = it.y - p.h;
+          else if (p.vy < 0) p.y = it.y + it.h;
+        }
+      }
+    }
+
+    // 交互体检测（金币、检查点、陷阱、NPC、终点）
+    for (const it of this.items2d) {
+      if (it.type === 'coin' && !it.collected && aabb2d(p, it)) {
+        it.collected = true;
+        this.coins += 1;
+        this.score += Number(it.props?.points ?? 100);
+        this.audio.play('coin');
+        this._emitEvent('collect');
+      } else if (it.type === 'checkpoint' && aabb2d(p, it)) {
+        if (Math.hypot(this.respawn2d.x - it.x, this.respawn2d.y - it.y) > 20) {
+          this.respawn2d = { x: it.x, y: it.y };
+          this.audio.play('checkpoint');
+          this._emitEvent('checkpoint');
+          this._toast('已激活检查点');
+        }
+      } else if (it.type === 'hazard' && aabb2d(p, it)) {
+        this.audio.play('hit');
+        p.x = this.respawn2d.x;
+        p.y = this.respawn2d.y;
+        p.vx = 0;
+        p.vy = 0;
+        this._emitEvent('hazard');
+        this._toast('触碰陷阱，已回到检查点');
+      } else if (it.type === 'goal' && !this.won && aabb2d(p, it)) {
+        this.won = true;
+        this.score += Number(it.props?.bonus ?? 200);
+        this.audio.play('win');
+        this._emitEvent('goal');
+      } else if (it.type === 'npc' && it.npcCooldown <= 0 && aabb2d(p, it)) {
+        it.npcCooldown = 5.0;
+        this._dialog(`${it.name || 'NPC'}：${it.props?.dialog || '欢迎来到 2D 世界！'}`);
+      }
+    }
+
+    if (!isTopDown && p.y > this.world2d.height + 140) {
+      this.audio.play('hit');
+      p.x = this.respawn2d.x;
+      p.y = this.respawn2d.y;
+      p.vy = 0;
+    }
+
+    // 2D 镜头跟随
+    const targetCamX = Math.max(0, Math.min(Math.max(0, this.world2d.width - this.view2dW), p.x + p.w * 0.5 - this.view2dW * 0.5));
+    const targetCamY = Math.max(0, Math.min(Math.max(0, this.world2d.height - this.view2dH), p.y + p.h * 0.5 - this.view2dH * 0.5));
+    if (this.cameraMode === 'fixed') {
+      this.cam2d.x = 0;
+      this.cam2d.y = 0;
+    } else {
+      this.cam2d.x += (targetCamX - this.cam2d.x) * Math.min(1, dt * 8);
+      this.cam2d.y += (targetCamY - this.cam2d.y) * Math.min(1, dt * 8);
+    }
+
+    // 渲染 2D 画面
+    const ctx = this.ctx2d;
+    ctx.save();
+    ctx.scale(this.dpr2d, this.dpr2d);
+    ctx.fillStyle = this.world2d.skyColor;
+    ctx.fillRect(0, 0, this.view2dW, this.view2dH);
+
+    // 轻网格背景
+    ctx.strokeStyle = 'rgba(20, 28, 36, 0.05)';
+    ctx.lineWidth = 1;
+    const gx = -(this.cam2d.x % 48);
+    const gy = -(this.cam2d.y % 48);
+    ctx.beginPath();
+    for (let x = gx; x < this.view2dW; x += 48) { ctx.moveTo(x, 0); ctx.lineTo(x, this.view2dH); }
+    for (let y = gy; y < this.view2dH; y += 48) { ctx.moveTo(0, y); ctx.lineTo(this.view2dW, y); }
+    ctx.stroke();
+
+    ctx.translate(-this.cam2d.x, -this.cam2d.y);
+
+    for (const it of this.items2d) {
+      if (it.type === 'coin' && it.collected) continue;
+      if (it.type === 'coin') {
+        const bob = Math.sin(this.elapsed * 4) * 3;
+        ctx.fillStyle = it.color || '#f5b301';
+        ctx.beginPath();
+        ctx.arc(it.x + it.w / 2, it.y + it.h / 2 + bob, Math.min(it.w, it.h) * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(it.x + it.w / 2 - 4, it.y + it.h / 2 - 4 + bob, 3, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (it.type === 'spawn') {
+        ctx.fillStyle = 'rgba(24, 115, 211, 0.22)';
+        ctx.fillRect(it.x, it.y, it.w, it.h);
+        ctx.strokeStyle = it.color || '#1873d3';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(it.x, it.y, it.w, it.h);
+      } else if (it.type === 'goal') {
+        ctx.fillStyle = it.color || '#f5b301';
+        roundRect(ctx, it.x, it.y, it.w, it.h, 8);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('终点', it.x + it.w / 2, it.y + it.h / 2 + 4);
+      } else {
+        ctx.fillStyle = it.color || '#2d6a3e';
+        roundRect(ctx, it.x, it.y, it.w, it.h, 6);
+        ctx.fill();
+        if (it.type === 'checkpoint' || it.type === 'npc') {
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(it.type === 'npc' ? 'NPC' : 'CP', it.x + it.w / 2, it.y + it.h / 2 + 4);
+        }
+      }
+    }
+
+    // 绘制统一 2D ZenAvatar 角色
+    drawZenAvatar2D(ctx, p, this.avatarColors2d);
+    ctx.restore();
+  }
+
+  _loop(ts) {
+    if (this.destroyed) return;
+    const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000));
+    this.lastTs = ts;
+    this.elapsed += dt;
+
+    if (this.mode === '3d') {
+      this._step3D(dt);
+    } else {
+      this._step2D(dt);
+    }
+    this._emitHud();
+    this.rafId = requestAnimationFrame((t) => this._loop(t));
+  }
+
+  captureThumbnail() {
+    if (this.mode === '3d' && this.renderer) {
+      this.renderer.render(this.scene, this.camera);
+      return this.renderer.domElement.toDataURL('image/png');
+    }
+    if (this.canvas2d) {
+      return this.canvas2d.toDataURL('image/png');
+    }
+    return null;
+  }
+
+  destroy() {
+    this.destroyed = true;
+    if (this.rafId) cancelAnimationFrame(this.rafId);
+    window.removeEventListener('keydown', this._onKeyDown);
+    window.removeEventListener('keyup', this._onKeyUp);
+    if (this._onPtrMove) window.removeEventListener('pointermove', this._onPtrMove);
+    if (this._onPtrUp) window.removeEventListener('pointerup', this._onPtrUp);
+    if (this._resizeObserver) this._resizeObserver.disconnect();
+    if (this.renderer) {
+      this.renderer.dispose();
+    }
+    this.container.innerHTML = '';
+  }
+}
+
+function aabb2d(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+function drawZenAvatar2D(ctx, p, colors) {
+  const c = Object.assign({
+    headColor: '#f5cfa0',
+    torsoColor: '#1873d3',
+    armColor: '#2b86e6',
+    legColor: '#243447',
+    visorColor: '#141c24',
+    accessory: 'none',
+  }, colors || {});
+
+  const swing = Math.sin(p.walk) * 4;
+  // 腿
+  ctx.fillStyle = c.legColor;
+  roundRect(ctx, p.x + 6, p.y + 34 + swing * 0.4, 9, 14, 3); ctx.fill();
+  roundRect(ctx, p.x + 19, p.y + 34 - swing * 0.4, 9, 14, 3); ctx.fill();
+  // 躯干
+  ctx.fillStyle = c.torsoColor;
+  roundRect(ctx, p.x + 6, p.y + 18, 22, 18, 4); ctx.fill();
+  // 手臂
+  ctx.fillStyle = c.armColor;
+  roundRect(ctx, p.x + 1, p.y + 19 - swing * 0.4, 6, 15, 3); ctx.fill();
+  roundRect(ctx, p.x + 27, p.y + 19 + swing * 0.4, 6, 15, 3); ctx.fill();
+  // 头部
+  ctx.fillStyle = c.headColor;
+  roundRect(ctx, p.x + 7, p.y + 2, 20, 17, 5); ctx.fill();
+  // 眼罩
+  ctx.fillStyle = c.visorColor;
+  const vx = p.facing >= 0 ? p.x + 15 : p.x + 9;
+  roundRect(ctx, vx, p.y + 7, 10, 5, 2); ctx.fill();
+  // 头饰
+  if (c.accessory === 'crown') {
+    ctx.fillStyle = '#f5b301';
+    ctx.fillRect(p.x + 10, p.y - 4, 14, 6);
+  } else if (c.accessory === 'cap') {
+    ctx.fillStyle = c.torsoColor;
+    ctx.fillRect(p.x + 6, p.y - 2, 22, 5);
+  } else if (c.accessory === 'halo') {
+    ctx.strokeStyle = '#f5b301';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(p.x + 17, p.y - 4, 10, 3, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}

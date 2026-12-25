@@ -1,0 +1,157 @@
+<?php
+declare(strict_types=1);
+
+final class ZenGamesDatabase
+{
+    private static ?PDO $pdo = null;
+
+    public static function connection(): PDO
+    {
+        if (self::$pdo instanceof PDO) {
+            return self::$pdo;
+        }
+
+        $dbPath = zg_resolve_path(zg_cfg('DB_PATH', 'storage/zengames.sqlite'));
+        if ($dbPath !== ':memory:') {
+            zg_ensure_dir(dirname($dbPath), 0700);
+        }
+
+        $isNew = ($dbPath === ':memory:' || !is_file($dbPath) || filesize($dbPath) === 0);
+        $pdo = new PDO('sqlite:' . $dbPath, null, null, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false,
+        ]);
+        $pdo->exec('PRAGMA foreign_keys = ON');
+        $pdo->exec('PRAGMA journal_mode = WAL');
+        $pdo->exec('PRAGMA busy_timeout = 5000');
+
+        $hasGames = (bool) $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='games'")->fetchColumn();
+        if ($isNew || !$hasGames) {
+            $schema = file_get_contents(ZG_ROOT . '/src/schema.sql');
+            if ($schema === false) {
+                throw new RuntimeException('Cannot read src/schema.sql');
+            }
+            $pdo->exec($schema);
+        }
+
+        self::$pdo = $pdo;
+        self::seedOfficialShowcase($pdo);
+
+        if ($dbPath !== ':memory:' && is_file($dbPath)) {
+            @chmod($dbPath, 0600);
+        }
+
+        return $pdo;
+    }
+
+    public static function resetForTest(): void
+    {
+        self::$pdo = null;
+    }
+
+    private static function seedOfficialShowcase(PDO $pdo): void
+    {
+        $exists = (int) $pdo->query("SELECT COUNT(*) FROM games WHERE is_official = 1")->fetchColumn();
+        if ($exists > 0) {
+            return;
+        }
+
+        $now = utc_now();
+        $stmt = $pdo->prepare('SELECT id FROM users WHERE zenlc_id = ? LIMIT 1');
+        $stmt->execute(['usr_official_zengames']);
+        $officialId = $stmt->fetchColumn();
+        if ($officialId === false) {
+            $insUser = $pdo->prepare(
+                'INSERT INTO users (zenlc_id, display_name, theme_key, role, avatar_json, bio, created_at, updated_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $insUser->execute([
+                'usr_official_zengames',
+                'ZenGames 官方工坊',
+                'sky',
+                'admin',
+                json_encode(default_avatar(), JSON_UNESCAPED_SLASHES),
+                '官方示范作品与开发模板出品方',
+                $now,
+                $now,
+                $now,
+            ]);
+            $officialId = (int) $pdo->lastInsertId();
+        } else {
+            $officialId = (int) $officialId;
+        }
+
+        $insGame = $pdo->prepare(
+            'INSERT OR IGNORE INTO games
+             (slug, author_id, title, summary, description, engine_mode, category, camera_mode, tags, cover_color,
+              scene_json, published_scene_json, status, is_featured, is_official, api_key, db_quota_kb,
+              play_count, like_count, version, created_at, updated_at, published_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 4096, ?, ?, 1, ?, ?, ?)'
+        );
+
+        foreach (ZenGamesTemplates::officialShowcaseGames() as $g) {
+            $sceneJson = json_encode($g['scene'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $insGame->execute([
+                $g['slug'],
+                $officialId,
+                $g['title'],
+                $g['summary'],
+                $g['description'],
+                $g['engine_mode'],
+                $g['category'],
+                $g['camera_mode'],
+                $g['tags'],
+                $g['cover_color'],
+                $sceneJson,
+                $sceneJson,
+                'published',
+                $g['is_featured'],
+                generate_api_key(),
+                $g['seed_plays'],
+                $g['seed_likes'],
+                $now,
+                $now,
+                $now,
+            ]);
+
+            $gameId = (int) $pdo->lastInsertId();
+            if ($gameId > 0 && !empty($g['seed_db'])) {
+                self::seedGameDb($pdo, $gameId, $g['seed_db'], $now);
+            }
+        }
+    }
+
+    private static function seedGameDb(PDO $pdo, int $gameId, array $seedDb, string $now): void
+    {
+        if (!empty($seedDb['kv'])) {
+            $st = $pdo->prepare(
+                'INSERT OR IGNORE INTO dev_kv_store (game_id, scope, store_key, value_json, updated_at) VALUES (?, ?, ?, ?, ?)'
+            );
+            foreach ($seedDb['kv'] as $row) {
+                $st->execute([
+                    $gameId,
+                    (string) ($row['scope'] ?? 'global'),
+                    (string) $row['key'],
+                    json_encode($row['value'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    $now,
+                ]);
+            }
+        }
+        if (!empty($seedDb['leaderboard'])) {
+            $st = $pdo->prepare(
+                'INSERT OR IGNORE INTO dev_leaderboards (game_id, board_name, player_key, player_name, score, meta_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+            );
+            foreach ($seedDb['leaderboard'] as $row) {
+                $st->execute([
+                    $gameId,
+                    (string) ($row['board'] ?? 'main'),
+                    (string) $row['player_key'],
+                    (string) $row['player_name'],
+                    (float) $row['score'],
+                    json_encode($row['meta'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    $now,
+                ]);
+            }
+        }
+    }
+}

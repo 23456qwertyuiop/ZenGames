@@ -1,0 +1,188 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/src/bootstrap.php';
+require_once ZG_ROOT . '/src/GameService.php';
+require_once ZG_ROOT . '/src/ZipService.php';
+require_once ZG_ROOT . '/src/ApiController.php';
+require_once ZG_ROOT . '/src/WebController.php';
+require_once ZG_ROOT . '/src/AdminController.php';
+
+$rawMethod = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$method = $rawMethod === 'HEAD' ? 'GET' : $rawMethod;
+$path = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
+if ($path !== '/' && str_ends_with($path, '/')) {
+    $path = rtrim($path, '/');
+}
+
+// 静态上传媒体路由（优先于会话与默认头）
+if ($method === 'GET' && preg_match('#^/media/games/(\d+)/(\d+)(?:/[^/]+)?$#', $path, $m)) {
+    WebController::serveMedia((int) $m[1], (int) $m[2]);
+}
+
+send_security_headers();
+
+if ($method === 'GET' && $path === '/api/health') {
+    ApiController::health();
+}
+
+start_zg_session();
+
+try {
+    // 公开与页面路由
+    if ($method === 'GET' && $path === '/') {
+        WebController::home();
+    }
+    if ($method === 'GET' && preg_match('#^/play/([A-Za-z0-9_-]+)$#', $path, $m)) {
+        WebController::play($m[1]);
+    }
+    if ($method === 'GET' && $path === '/studio') {
+        WebController::studioHub();
+    }
+    if ($method === 'POST' && $path === '/studio/create') {
+        WebController::createGameForm();
+    }
+    if ($method === 'POST' && $path === '/studio/import-zip') {
+        WebController::importZipForm();
+    }
+    if ($method === 'GET' && preg_match('#^/studio/(\d+)$#', $path, $m)) {
+        WebController::studioEditor((int) $m[1]);
+    }
+    if ($method === 'GET' && $path === '/account') {
+        WebController::account();
+    }
+    if ($method === 'POST' && $path === '/account/avatar') {
+        WebController::accountAvatarPost();
+    }
+
+    // ZenlC 认证路由
+    if (($method === 'GET' || $method === 'POST') && $path === '/auth/start') {
+        WebController::authStart();
+    }
+    if ($method === 'GET' && $path === '/auth/callback') {
+        WebController::authCallback();
+    }
+    if ($method === 'GET' && $path === '/auth/code') {
+        WebController::authCode();
+    }
+    if ($method === 'POST' && $path === '/auth/exchange') {
+        WebController::authExchange();
+    }
+    if ($method === 'POST' && $path === '/logout') {
+        WebController::logout();
+    }
+
+    // Admin 审核与管理后台
+    if ($method === 'GET' && $path === '/admin') {
+        AdminController::dashboard();
+    }
+    if ($method === 'POST' && $path === '/admin/review') {
+        AdminController::reviewAction();
+    }
+    if ($method === 'POST' && $path === '/admin/game') {
+        AdminController::gameAction();
+    }
+    if ($method === 'POST' && $path === '/admin/user') {
+        AdminController::userAction();
+    }
+
+    // 公开 / Flutter JSON API
+    if ($method === 'GET' && $path === '/api/v1/games') {
+        ApiController::listGames();
+    }
+    if ($method === 'GET' && preg_match('#^/api/v1/games/([A-Za-z0-9_-]+)$#', $path, $m)) {
+        ApiController::getGameDetail($m[1]);
+    }
+    if ($method === 'GET' && $path === '/api/v1/me') {
+        ApiController::me();
+    }
+
+    // 用户互动与偏好 API
+    if ($method === 'POST' && $path === '/api/theme') {
+        ApiController::setTheme();
+    }
+    if ($method === 'POST' && $path === '/api/profile/avatar') {
+        ApiController::saveAvatar();
+    }
+    if ($method === 'POST' && preg_match('#^/api/games/([A-Za-z0-9_-]+)/play$#', $path, $m)) {
+        ApiController::recordPlay($m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/games/([A-Za-z0-9_-]+)/like$#', $path, $m)) {
+        ApiController::toggleLike($m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/games/([A-Za-z0-9_-]+)/comments$#', $path, $m)) {
+        ApiController::addComment($m[1]);
+    }
+
+    // Studio IDE API
+    if ($method === 'POST' && $path === '/api/studio/games') {
+        ApiController::createGame();
+    }
+    if ($method === 'POST' && $path === '/api/studio/games/import') {
+        ApiController::importZip();
+    }
+    if ($method === 'POST' && preg_match('#^/api/studio/games/(\d+)/save$#', $path, $m)) {
+        ApiController::saveGame((int) $m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/studio/games/(\d+)/submit$#', $path, $m)) {
+        ApiController::submitReview((int) $m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/studio/games/(\d+)/delete$#', $path, $m)) {
+        ApiController::deleteGame((int) $m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/studio/games/(\d+)/assets$#', $path, $m)) {
+        ApiController::uploadAsset((int) $m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/studio/games/(\d+)/assets/(\d+)/delete$#', $path, $m)) {
+        ApiController::deleteAsset((int) $m[1], (int) $m[2]);
+    }
+    if ($method === 'GET' && preg_match('#^/api/studio/games/(\d+)/export$#', $path, $m)) {
+        ApiController::exportZip((int) $m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/studio/games/(\d+)/rotate-key$#', $path, $m)) {
+        ApiController::rotateApiKey((int) $m[1]);
+    }
+
+    // 开发者专属云数据库 API (ZenDB)
+    if ($method === 'GET' && preg_match('#^/api/db/([A-Za-z0-9_-]+)/overview$#', $path, $m)) {
+        ApiController::dbOverview($m[1]);
+    }
+    if ($method === 'GET' && preg_match('#^/api/db/([A-Za-z0-9_-]+)/kv$#', $path, $m)) {
+        ApiController::dbKvGet($m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/db/([A-Za-z0-9_-]+)/kv$#', $path, $m)) {
+        ApiController::dbKvSet($m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/db/([A-Za-z0-9_-]+)/kv/delete$#', $path, $m)) {
+        ApiController::dbKvDelete($m[1]);
+    }
+    if ($method === 'GET' && preg_match('#^/api/db/([A-Za-z0-9_-]+)/collections/([A-Za-z0-9_-]+)$#', $path, $m)) {
+        ApiController::dbCollectionQuery($m[1], $m[2]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/db/([A-Za-z0-9_-]+)/collections/([A-Za-z0-9_-]+)$#', $path, $m)) {
+        ApiController::dbCollectionUpsert($m[1], $m[2]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/db/([A-Za-z0-9_-]+)/collections/([A-Za-z0-9_-]+)/delete$#', $path, $m)) {
+        ApiController::dbCollectionDelete($m[1], $m[2]);
+    }
+    if ($method === 'GET' && preg_match('#^/api/db/([A-Za-z0-9_-]+)/leaderboard/([A-Za-z0-9_-]+)$#', $path, $m)) {
+        ApiController::dbLeaderboardTop($m[1], $m[2]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/db/([A-Za-z0-9_-]+)/leaderboard/([A-Za-z0-9_-]+)$#', $path, $m)) {
+        ApiController::dbLeaderboardSubmit($m[1], $m[2]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/db/([A-Za-z0-9_-]+)/leaderboard/([A-Za-z0-9_-]+)/reset$#', $path, $m)) {
+        ApiController::dbLeaderboardReset($m[1], $m[2]);
+    }
+
+    if (str_starts_with($path, '/api/')) {
+        json_response(['ok' => false, 'error' => '接口不存在：' . $path], 404);
+    }
+    render_error(404, '页面不存在', '未找到请求的地址：' . $path);
+} catch (Throwable $ex) {
+    zg_log('Unhandled exception on ' . $path . ': ' . $ex->getMessage() . ' @ ' . $ex->getFile() . ':' . $ex->getLine());
+    if (str_starts_with($path, '/api/')) {
+        json_response(['ok' => false, 'error' => '服务器内部错误'], 500);
+    }
+    render_error(500, '服务暂时不可用', '请求处理失败，请稍后重试。');
+}
