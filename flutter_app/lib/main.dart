@@ -352,7 +352,7 @@ class _StorefrontPageState extends State<StorefrontPage> {
                   children: [
                     SearchBar(
                       controller: _searchCtrl,
-                      hintText: '搜索 3D / 2D 游戏、标签或作者…',
+                      hintText: '搜索游戏',
                       elevation: const WidgetStatePropertyAll(0),
                       backgroundColor:
                           const WidgetStatePropertyAll(Colors.white),
@@ -374,15 +374,15 @@ class _StorefrontPageState extends State<StorefrontPage> {
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
-                          _filterChip('最热门', _sort == 'hot', () {
+                          _filterChip('热门', _sort == 'hot', () {
                             setState(() => _sort = 'hot');
                             _fetchGames();
                           }),
-                          _filterChip('最新上架', _sort == 'newest', () {
+                          _filterChip('最新', _sort == 'newest', () {
                             setState(() => _sort = 'newest');
                             _fetchGames();
                           }),
-                          _filterChip('精选推荐', _sort == 'featured', () {
+                          _filterChip('精选', _sort == 'featured', () {
                             setState(() => _sort = 'featured');
                             _fetchGames();
                           }),
@@ -453,7 +453,7 @@ class _StorefrontPageState extends State<StorefrontPage> {
               )
             else if (_games.isEmpty)
               const SliverFillRemaining(
-                child: Center(child: Text('当前筛选条件下暂无已上架游戏')),
+                child: Center(child: Text('暂无匹配作品')),
               )
             else
               SliverPadding(
@@ -463,7 +463,7 @@ class _StorefrontPageState extends State<StorefrontPage> {
                     crossAxisCount: cols,
                     mainAxisSpacing: 14,
                     crossAxisSpacing: 14,
-                    childAspectRatio: 0.84,
+                    childAspectRatio: 1.05,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (context, idx) {
@@ -559,11 +559,12 @@ class _GameTileCard extends StatelessWidget {
               ),
             ),
             Expanded(
-              flex: 4,
+              flex: 3,
               child: Padding(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
                       game.title,
@@ -572,18 +573,6 @@ class _GameTileCard extends StatelessWidget {
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 14,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Expanded(
-                      child: Text(
-                        game.summary.isNotEmpty ? game.summary : '点击立即游玩',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF414C59),
-                        ),
                       ),
                     ),
                     Row(
@@ -595,7 +584,7 @@ class _GameTileCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: Color(0xFF6F7C8C),
                             ),
                           ),
@@ -603,7 +592,7 @@ class _GameTileCard extends StatelessWidget {
                         Text(
                           '▶ ${game.playCount}',
                           style: const TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: Color(0xFF1873D3),
                           ),

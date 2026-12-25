@@ -35,8 +35,8 @@ if (cfgEl && host) {
       lbRoot.innerHTML = '';
       if (!data.items || data.items.length === 0) {
         const empty = document.createElement('div');
-        empty.className = 'muted-note';
-        empty.textContent = '暂无成绩记录，通关或收集得分即可上榜。';
+        empty.className = 'empty-inline';
+        empty.textContent = '暂无记录';
         lbRoot.appendChild(empty);
         return;
       }
@@ -112,7 +112,7 @@ if (cfgEl && host) {
     muteBtn.addEventListener('click', () => {
       muted = !muted;
       runtime.setMuted(muted);
-      if (muteLabel) muteLabel.textContent = muted ? '已静音' : '声音开';
+      if (muteLabel) muteLabel.textContent = muted ? '静音' : '声音';
     });
   }
 

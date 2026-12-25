@@ -5,13 +5,10 @@ declare(strict_types=1);
 /** @var string $csrf */
 $av = $user['avatar'];
 ?>
-<section class="section-block">
-  <h1 class="page-h1">统一角色与个人中心</h1>
+<section class="section-block" data-testid="account-page">
+  <h1 class="page-h1">角色与账号</h1>
   <div class="account-grid">
     <div class="surface-card">
-      <h2 class="card-title">自定义 ZenAvatar 统一角色</h2>
-      <p class="muted-note">你的角色配色与饰品将同步应用在所有支持统一角色的 3D 与 2D 游戏中。</p>
-
       <div class="avatar-editor-wrap">
         <div class="avatar-preview-stage" id="avatar-preview-stage">
           <div class="av-figure">
@@ -32,60 +29,59 @@ $av = $user['avatar'];
           <div class="av-nameplate"><?= e($user['display_name']) ?></div>
         </div>
 
-        <form method="post" action="/account/avatar" class="form-grid" id="avatar-form">
+        <form method="post" action="/account/avatar" class="form-grid" id="avatar-form" data-testid="avatar-form">
           <input type="hidden" name="_token" value="<?= e($csrf) ?>">
           <label class="field">
-            <span>头部颜色</span>
+            <span>头部</span>
             <input type="color" name="headColor" value="<?= e($av['headColor']) ?>" data-av-bind="head">
           </label>
           <label class="field">
-            <span>上衣颜色</span>
+            <span>上衣</span>
             <input type="color" name="torsoColor" value="<?= e($av['torsoColor']) ?>" data-av-bind="torso">
           </label>
           <label class="field">
-            <span>手臂颜色</span>
+            <span>手臂</span>
             <input type="color" name="armColor" value="<?= e($av['armColor']) ?>" data-av-bind="arm">
           </label>
           <label class="field">
-            <span>腿部颜色</span>
+            <span>腿部</span>
             <input type="color" name="legColor" value="<?= e($av['legColor']) ?>" data-av-bind="leg">
           </label>
           <label class="field">
-            <span>眼罩/面镜色</span>
+            <span>面镜</span>
             <input type="color" name="visorColor" value="<?= e($av['visorColor']) ?>" data-av-bind="visor">
           </label>
           <label class="field">
-            <span>头饰/饰品</span>
+            <span>饰品</span>
             <select name="accessory" data-av-bind="accessory">
-              <?php foreach (['none' => '无饰品', 'cap' => '鸭舌帽', 'crown' => '金色皇冠', 'halo' => '星光光环', 'backpack' => '探索背包'] as $ak => $al): ?>
+              <?php foreach (['none' => '无', 'cap' => '鸭舌帽', 'crown' => '皇冠', 'halo' => '光环', 'backpack' => '背包'] as $ak => $al): ?>
                 <option value="<?= e($ak) ?>"<?= $av['accessory'] === $ak ? ' selected' : '' ?>><?= e($al) ?></option>
               <?php endforeach; ?>
             </select>
           </label>
           <label class="field field-full">
-            <span>个人签名</span>
-            <input type="text" name="bio" maxlength="200" value="<?= e((string) $user['bio']) ?>" placeholder="介绍一下你自己">
+            <span>签名</span>
+            <input type="text" name="bio" maxlength="200" value="<?= e((string) $user['bio']) ?>">
           </label>
           <div class="field field-full">
-            <button type="submit" class="btn btn-primary">保存角色外观与资料</button>
+            <button type="submit" class="btn btn-primary">保存</button>
           </div>
         </form>
       </div>
     </div>
 
     <aside class="surface-card">
-      <h2 class="card-title">账号信息</h2>
       <dl class="kv-dl">
         <dt>昵称</dt><dd><?= e($user['display_name']) ?></dd>
-        <dt>ZenlC ID</dt><dd><code><?= e($user['zenlc_id']) ?></code></dd>
-        <dt>身份</dt><dd><?= is_admin($user) ? '平台管理员' : '玩家 / 开发者' ?></dd>
+        <dt>ID</dt><dd><code><?= e($user['zenlc_id']) ?></code></dd>
+        <dt>角色</dt><dd><?= is_admin($user) ? '管理员' : '开发者' ?></dd>
         <dt>主题</dt><dd><?= e($user['theme_key']) ?></dd>
-        <dt>我的作品</dt><dd><?= count($myGames) ?> 款</dd>
+        <dt>作品</dt><dd><?= count($myGames) ?></dd>
       </dl>
       <div class="stack-actions">
-        <a class="btn btn-primary btn-sm" href="/studio">前往开发者工坊</a>
+        <a class="btn btn-primary btn-sm" href="/studio">开发工坊</a>
         <?php if (is_admin($user)): ?>
-          <a class="btn btn-tonal btn-sm" href="/admin">打开管理后台</a>
+          <a class="btn btn-tonal btn-sm" href="/admin">审核后台</a>
         <?php endif; ?>
       </div>
     </aside>

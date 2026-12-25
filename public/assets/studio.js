@@ -502,8 +502,8 @@ if (bootEl && canvasHost) {
     inspectorRoot.innerHTML = '';
     if (!obj) {
       const m = document.createElement('div');
-      m.className = 'muted-note';
-      m.textContent = '在视口或左侧大纲中选择一个对象以编辑属性。';
+      m.className = 'empty-inline';
+      m.textContent = '未选中对象';
       inspectorRoot.appendChild(m);
       return;
     }
@@ -777,8 +777,8 @@ if (bootEl && canvasHost) {
       trListEl.innerHTML = '';
       if (sceneData.triggers.length === 0) {
         const m = document.createElement('div');
-        m.className = 'muted-note';
-        m.textContent = '暂无快捷规则，可下方添加或直接写 ZenScript。';
+        m.className = 'empty-inline';
+        m.textContent = '无规则';
         trListEl.appendChild(m);
       } else {
         sceneData.triggers.forEach((tr, i) => {
@@ -825,7 +825,9 @@ if (bootEl && canvasHost) {
   }
 
   const snippets = {
-    toast: '\non("start") {\n  ui.toast("欢迎进入我的游戏！");\n}\n',
+    toast: '\non("start") {\n  ui.toast("开始");\n}\n',
+    dialog: '\non("goal") {\n  ui.dialog("通关");\n}\n',
+    audio: '\non("collect") {\n  audio.play("coin");\n}\n',
     db: '\non("goal") {\n  db.set("player", "cleared", "true");\n}\n',
     lb: '\non("goal") {\n  leaderboard.submit("main");\n}\n',
   };
@@ -846,8 +848,8 @@ if (bootEl && canvasHost) {
     assetListEl.innerHTML = '';
     if (assets.length === 0) {
       const m = document.createElement('div');
-      m.className = 'muted-note';
-      m.textContent = '暂无上传素材。上传 .glb 模型后可一键放入 3D 场景。';
+      m.className = 'empty-inline';
+      m.textContent = '暂无素材';
       assetListEl.appendChild(m);
       return;
     }
@@ -937,8 +939,7 @@ if (bootEl && canvasHost) {
     if (playRuntime) return;
     if (is3d) teardown3DEditor(); else teardown2DEditor();
     if (playHud) playHud.hidden = false;
-    if (vpBadge) vpBadge.hidden = true;
-    if (playLabel) playLabel.textContent = '停止试玩';
+    if (playLabel) playLabel.textContent = '停止';
 
     const scoreEl = document.getElementById('st-hud-score');
     const coinsEl = document.getElementById('st-hud-coins');
@@ -965,7 +966,7 @@ if (bootEl && canvasHost) {
       },
       onLog(m) { log(m); },
     });
-    log('进入实时试玩模式（WASD 移动，空格跳跃）');
+    log(`试玩开始`);
   }
 
   function stopPlaytest() {
@@ -973,11 +974,10 @@ if (bootEl && canvasHost) {
     playRuntime.destroy();
     playRuntime = null;
     if (playHud) playHud.hidden = true;
-    if (vpBadge) vpBadge.hidden = false;
     if (stDialog) stDialog.hidden = true;
-    if (playLabel) playLabel.textContent = '试玩运行';
+    if (playLabel) playLabel.textContent = '试玩';
     if (is3d) init3DEditor(); else init2DEditor();
-    log('已退出试玩，回到编辑模式');
+    log('编辑模式');
   }
 
   playBtn?.addEventListener('click', () => (playRuntime ? stopPlaytest() : startPlaytest()));
@@ -1273,5 +1273,5 @@ if (bootEl && canvasHost) {
   renderAllPanels();
   if (is3d) init3DEditor();
   else init2DEditor();
-  log(`ZenGames Studio 已就绪（${is3d ? '3D Three.js' : '2D Canvas'} 模式，共 ${sceneData.objects.length} 个场景对象）`);
+  log(`READY · ${is3d ? '3D' : '2D'} · ${sceneData.objects.length} objects`);
 }

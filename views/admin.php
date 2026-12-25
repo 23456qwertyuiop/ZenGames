@@ -9,44 +9,39 @@ declare(strict_types=1);
 /** @var array $auditLogs */
 /** @var string $csrf */
 ?>
-<section class="section-block">
+<section class="section-block" data-testid="admin-page" data-tab="<?= e($tab) ?>">
   <div class="store-head-row">
-    <div>
-      <h1 class="page-h1">管理与审核后台</h1>
-      <p class="muted-note">审核创作者提交的新作品、管理首页精选与上下架、查看用户权限与开发者云数据库用量。</p>
+    <h1 class="page-h1">审核与管理</h1>
+    <div class="admin-tabs">
+      <a class="chip<?= $tab === 'queue' ? ' is-active' : '' ?>" href="/admin?tab=queue" data-testid="admin-tab-queue">待审（<?= (int) $stats['pending'] ?>）</a>
+      <a class="chip<?= $tab === 'games' ? ' is-active' : '' ?>" href="/admin?tab=games" data-testid="admin-tab-games">作品</a>
+      <a class="chip<?= $tab === 'users' ? ' is-active' : '' ?>" href="/admin?tab=users" data-testid="admin-tab-users">用户</a>
+      <a class="chip<?= $tab === 'databases' ? ' is-active' : '' ?>" href="/admin?tab=databases" data-testid="admin-tab-databases">数据库</a>
+      <a class="chip<?= $tab === 'logs' ? ' is-active' : '' ?>" href="/admin?tab=logs" data-testid="admin-tab-logs">日志</a>
     </div>
-    <a class="btn btn-tonal btn-sm" href="/">返回游戏大厅</a>
   </div>
 
   <div class="kpi-grid">
     <div class="kpi-card">
-      <div class="kpi-label">待审核作品</div>
+      <div class="kpi-label">待审核</div>
       <div class="kpi-val kpi-warn"><?= (int) $stats['pending'] ?></div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">已上架作品</div>
+      <div class="kpi-label">已上架 / 总数</div>
       <div class="kpi-val"><?= (int) $stats['published'] ?> / <?= (int) $stats['total_games'] ?></div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">注册用户</div>
+      <div class="kpi-label">用户</div>
       <div class="kpi-val"><?= (int) $stats['users'] ?></div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">累计游玩</div>
+      <div class="kpi-label">游玩</div>
       <div class="kpi-val"><?= (int) $stats['plays'] ?></div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">开发者云数据行</div>
+      <div class="kpi-label">ZenDB 行数</div>
       <div class="kpi-val"><?= (int) ($stats['kv_rows'] + $stats['col_rows'] + $stats['lb_rows']) ?></div>
     </div>
-  </div>
-
-  <div class="admin-tabs">
-    <a class="chip<?= $tab === 'queue' ? ' is-active' : '' ?>" href="/admin?tab=queue">待审核队列（<?= (int) $stats['pending'] ?>）</a>
-    <a class="chip<?= $tab === 'games' ? ' is-active' : '' ?>" href="/admin?tab=games">全部作品管理</a>
-    <a class="chip<?= $tab === 'users' ? ' is-active' : '' ?>" href="/admin?tab=users">用户与管理员</a>
-    <a class="chip<?= $tab === 'databases' ? ' is-active' : '' ?>" href="/admin?tab=databases">开发者数据库监控</a>
-    <a class="chip<?= $tab === 'logs' ? ' is-active' : '' ?>" href="/admin?tab=logs">操作日志</a>
   </div>
 </section>
 
@@ -54,41 +49,44 @@ declare(strict_types=1);
 <section class="section-block">
   <?php if ($pendingGames === []): ?>
     <div class="empty-card">
-      <p>当前没有待审核的作品。</p>
+      <div class="empty-title">待审核队列为空</div>
     </div>
   <?php else: ?>
     <div class="review-list">
       <?php foreach ($pendingGames as $pg): ?>
-        <div class="surface-card review-card">
+        <div class="surface-card review-card" data-testid="review-card" data-game-id="<?= (int) $pg['id'] ?>">
           <div class="review-card-head">
             <div>
               <div class="project-title-row">
                 <strong><?= e($pg['title']) ?></strong>
                 <span class="badge badge-mode"><?= e(strtoupper($pg['engine_mode'])) ?></span>
-                <span class="cat-tag"><?= e(ZG_CATEGORIES[$pg['category']] ?? $pg['category']) ?></span>
               </div>
               <div class="project-meta">
-                <span>创作者：<?= e($pg['author_name']) ?>（<?= e($pg['author_zenlc_id']) ?>）</span>
+                <span><?= e($pg['author_name']) ?></span>
                 <span>·</span>
-                <span>提交时间：<?= e(fmt_time($pg['updated_at'])) ?></span>
+                <span><?= e(ZG_CATEGORIES[$pg['category']] ?? $pg['category']) ?></span>
                 <span>·</span>
-                <span>版本 v<?= (int) $pg['version'] ?></span>
+                <span>v<?= (int) $pg['version'] ?></span>
+                <span>·</span>
+                <span><?= e(fmt_time($pg['updated_at'])) ?></span>
               </div>
             </div>
             <div class="project-actions">
-              <a class="btn btn-tonal btn-sm" href="/play/<?= e($pg['slug']) ?>?preview=1" target="_blank" rel="noopener">试玩预览</a>
-              <a class="btn btn-outline btn-sm" href="/studio/<?= (int) $pg['id'] ?>" target="_blank" rel="noopener">检查场景与脚本</a>
+              <a class="btn btn-tonal btn-sm" href="/play/<?= e($pg['slug']) ?>?preview=1" target="_blank" rel="noopener">试玩</a>
+              <a class="btn btn-outline btn-sm" href="/studio/<?= (int) $pg['id'] ?>" target="_blank" rel="noopener">源码</a>
             </div>
           </div>
 
-          <p class="body-text"><?= e($pg['summary'] !== '' ? $pg['summary'] : '未填写简介') ?></p>
+          <?php if (trim((string) $pg['summary']) !== ''): ?>
+            <p class="body-text"><?= e($pg['summary']) ?></p>
+          <?php endif; ?>
 
           <form method="post" action="/admin/review" class="review-form">
             <input type="hidden" name="_token" value="<?= e($csrf) ?>">
             <input type="hidden" name="game_id" value="<?= (int) $pg['id'] ?>">
-            <input type="text" name="review_note" maxlength="300" placeholder="审核留言或驳回原因（将同步通过 ZenlC 站内信通知作者）">
+            <input type="text" name="review_note" maxlength="300" placeholder="审核意见（可选）" aria-label="审核意见">
             <button type="submit" name="decision" value="approve" class="btn btn-primary btn-sm">批准上架</button>
-            <button type="submit" name="decision" value="reject" class="btn btn-quiet-danger btn-sm">驳回修改</button>
+            <button type="submit" name="decision" value="reject" class="btn btn-quiet-danger btn-sm">驳回</button>
           </form>
         </div>
       <?php endforeach; ?>
@@ -100,11 +98,11 @@ declare(strict_types=1);
   <table class="data-table">
     <thead>
       <tr>
-        <th>ID / 作品</th>
+        <th>作品</th>
         <th>作者</th>
-        <th>维度 / 分类</th>
+        <th>维度</th>
         <th>状态</th>
-        <th>游玩 / 点赞</th>
+        <th>游玩 / 赞</th>
         <th>操作</th>
       </tr>
     </thead>
@@ -117,10 +115,7 @@ declare(strict_types=1);
           </td>
           <td><?= e($g['author_name']) ?></td>
           <td><?= e(strtoupper($g['engine_mode'])) ?> · <?= e(ZG_CATEGORIES[$g['category']] ?? $g['category']) ?></td>
-          <td>
-            <span class="badge badge-status-<?= e($g['status']) ?>"><?= e(ZG_STATUS_LABELS[$g['status']] ?? $g['status']) ?></span>
-            <?php if ((int) $g['is_featured'] === 1): ?><span class="badge badge-featured">精选</span><?php endif; ?>
-          </td>
+          <td><span class="badge badge-status-<?= e($g['status']) ?>"><?= e(ZG_STATUS_LABELS[$g['status']] ?? $g['status']) ?></span></td>
           <td><?= (int) $g['play_count'] ?> / <?= (int) $g['like_count'] ?></td>
           <td>
             <div class="table-actions">
@@ -128,7 +123,7 @@ declare(strict_types=1);
               <form method="post" action="/admin/game" class="inline-form">
                 <input type="hidden" name="_token" value="<?= e($csrf) ?>">
                 <input type="hidden" name="game_id" value="<?= (int) $g['id'] ?>">
-                <button type="submit" name="action" value="toggle_feature" class="btn btn-tonal btn-xs"><?= (int) $g['is_featured'] === 1 ? '取消精选' : '设为精选' ?></button>
+                <button type="submit" name="action" value="toggle_feature" class="btn btn-tonal btn-xs"><?= (int) $g['is_featured'] === 1 ? '取消精选' : '精选' ?></button>
                 <?php if ($g['status'] === 'published'): ?>
                   <button type="submit" name="action" value="takedown" class="btn btn-outline btn-xs">下架</button>
                 <?php else: ?>
@@ -151,7 +146,7 @@ declare(strict_types=1);
         <th>用户</th>
         <th>ZenlC ID</th>
         <th>角色</th>
-        <th>作品数</th>
+        <th>作品</th>
         <th>最近登录</th>
         <th>操作</th>
       </tr>
@@ -159,7 +154,7 @@ declare(strict_types=1);
     <tbody>
       <?php foreach ($allUsers as $u): ?>
         <tr>
-          <td><strong><?= e($u['display_name']) ?></strong><?php if ((int) $u['is_banned'] === 1): ?> <span class="badge badge-status-rejected">已封禁</span><?php endif; ?></td>
+          <td><strong><?= e($u['display_name']) ?></strong><?php if ((int) $u['is_banned'] === 1): ?> <span class="badge badge-status-rejected">封禁</span><?php endif; ?></td>
           <td><code><?= e($u['zenlc_id']) ?></code></td>
           <td><?= e($u['role']) ?></td>
           <td><?= (int) $u['game_count'] ?></td>
@@ -185,8 +180,8 @@ declare(strict_types=1);
         <th>游戏</th>
         <th>作者</th>
         <th>KV / 集合 / 排行</th>
-        <th>已用 / 配额</th>
-        <th>调整配额 (KB)</th>
+        <th>用量 / 配额</th>
+        <th>配额 (KB)</th>
       </tr>
     </thead>
     <tbody>
@@ -195,13 +190,13 @@ declare(strict_types=1);
           <td><strong><?= e($row['title']) ?></strong><div class="td-sub"><?= e($row['slug']) ?></div></td>
           <td><?= e($row['author_name']) ?></td>
           <td><?= (int) $row['kv_cnt'] ?> / <?= (int) $row['col_cnt'] ?> / <?= (int) $row['lb_cnt'] ?></td>
-          <td><?= number_format(((int) $row['used_bytes']) / 1024, 1) ?> KB / <?= (int) $row['db_quota_kb'] ?> KB</td>
+          <td><?= number_format(((int) $row['used_bytes']) / 1024, 1) ?> / <?= (int) $row['db_quota_kb'] ?> KB</td>
           <td>
             <form method="post" action="/admin/game" class="inline-form quota-form">
               <input type="hidden" name="_token" value="<?= e($csrf) ?>">
               <input type="hidden" name="game_id" value="<?= (int) $row['id'] ?>">
               <input type="hidden" name="action" value="quota">
-              <input type="number" name="db_quota_kb" value="<?= (int) $row['db_quota_kb'] ?>" min="256" max="65536" step="256">
+              <input type="number" name="db_quota_kb" value="<?= (int) $row['db_quota_kb'] ?>" min="256" max="65536" step="256" aria-label="数据库配额">
               <button type="submit" class="btn btn-tonal btn-xs">保存</button>
             </form>
           </td>

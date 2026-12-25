@@ -145,11 +145,38 @@
     });
   }
 
+  function initAutoZipSubmit() {
+    const zipInput = document.getElementById('hub-zip-input');
+    const zipForm = document.getElementById('hub-zip-form');
+    if (zipInput && zipForm) {
+      zipInput.addEventListener('change', function () {
+        if (zipInput.files && zipInput.files.length > 0) {
+          zipForm.submit();
+        }
+      });
+    }
+  }
+
+  function initCopyButtons() {
+    document.querySelectorAll('[data-copy-text]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const txt = btn.getAttribute('data-copy-text') || '';
+        if (navigator.clipboard && txt) {
+          navigator.clipboard.writeText(txt).then(function () {
+            showToast('已复制');
+          });
+        }
+      });
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     applyDataBackgrounds();
     initThemePicker();
     initDeleteGameButtons();
     initConfirmButtons();
     initAvatarLivePreview();
+    initAutoZipSubmit();
+    initCopyButtons();
   });
 })();

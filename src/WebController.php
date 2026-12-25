@@ -117,8 +117,8 @@ final class WebController
             'embedMode' => (($_GET['embed'] ?? '') === '1'),
             'nav' => 'home',
             'extraScripts' => [
-                ['src' => '/assets/engine.js?v=1', 'type' => 'module'],
-                ['src' => '/assets/play.js?v=1', 'type' => 'module'],
+                ['src' => '/assets/engine.js?v=2', 'type' => 'module'],
+                ['src' => '/assets/play.js?v=2', 'type' => 'module'],
             ],
         ]);
     }
@@ -186,8 +186,8 @@ final class WebController
             'nav' => 'studio',
             'fullBleed' => true,
             'extraScripts' => [
-                ['src' => '/assets/engine.js?v=1', 'type' => 'module'],
-                ['src' => '/assets/studio.js?v=1', 'type' => 'module'],
+                ['src' => '/assets/engine.js?v=2', 'type' => 'module'],
+                ['src' => '/assets/studio.js?v=2', 'type' => 'module'],
             ],
         ]);
     }
