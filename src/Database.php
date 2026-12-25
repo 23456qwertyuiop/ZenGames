@@ -53,11 +53,6 @@ final class ZenGamesDatabase
 
     private static function seedOfficialShowcase(PDO $pdo): void
     {
-        $exists = (int) $pdo->query("SELECT COUNT(*) FROM games WHERE is_official = 1")->fetchColumn();
-        if ($exists > 0) {
-            return;
-        }
-
         $now = utc_now();
         $stmt = $pdo->prepare('SELECT id FROM users WHERE zenlc_id = ? LIMIT 1');
         $stmt->execute(['usr_official_zengames']);
@@ -87,11 +82,25 @@ final class ZenGamesDatabase
              (slug, author_id, title, summary, description, engine_mode, category, camera_mode, tags, cover_color,
               scene_json, published_scene_json, status, is_featured, is_official, api_key, db_quota_kb,
               play_count, like_count, version, created_at, updated_at, published_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 4096, ?, ?, 1, ?, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 4096, ?, ?, 2, ?, ?, ?)'
+        );
+        $updOfficial = $pdo->prepare(
+            'UPDATE games SET summary = ?, description = ?, scene_json = ?, published_scene_json = ?, version = 2, updated_at = ?
+             WHERE slug = ? AND is_official = 1 AND version < 2'
         );
 
         foreach (ZenGamesTemplates::officialShowcaseGames() as $g) {
             $sceneJson = json_encode($g['scene'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $chk = $pdo->prepare('SELECT id, version FROM games WHERE slug = ? LIMIT 1');
+            $chk->execute([$g['slug']]);
+            $existing = $chk->fetch();
+            if (is_array($existing)) {
+                if ((int) $existing['version'] < 2) {
+                    $updOfficial->execute([$g['summary'], $g['description'], $sceneJson, $sceneJson, $now, $g['slug']]);
+                }
+                continue;
+            }
+
             $insGame->execute([
                 $g['slug'],
                 $officialId,

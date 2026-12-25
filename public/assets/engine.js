@@ -463,6 +463,9 @@ export class ZenRuntime {
 
     this.keys = new Set();
     this.virtualKeys = new Set();
+    this.joy = { x: 0, y: 0 };
+    this.coyoteTimer = 0;
+    this.jumpBuffer = 0;
     this.score = 0;
     this.coins = 0;
     this.elapsed = 0;
@@ -519,6 +522,7 @@ export class ZenRuntime {
     }
     if (down) {
       this.keys.add(k);
+      if (k === 'Space') this.jumpBuffer = 0.14;
       if (k === 'KeyV' && this.mode === '3d' && this.sceneData.camera?.allowSwitch !== false) {
         this.cycleCameraMode();
       }
@@ -528,8 +532,17 @@ export class ZenRuntime {
   }
 
   setVirtualKey(name, pressed) {
-    if (pressed) this.virtualKeys.add(name);
-    else this.virtualKeys.delete(name);
+    if (pressed) {
+      this.virtualKeys.add(name);
+      if (name === 'jump') this.jumpBuffer = 0.14;
+    } else {
+      this.virtualKeys.delete(name);
+    }
+  }
+
+  setJoystick(x, y) {
+    this.joy.x = Math.max(-1, Math.min(1, Number(x) || 0));
+    this.joy.y = Math.max(-1, Math.min(1, Number(y) || 0));
   }
 
   _isPressed(dir) {
@@ -734,26 +747,30 @@ export class ZenRuntime {
     this.walkPhase = 0;
     this.avatar3D.position.copy(this.playerPos);
 
-    // 鼠标拖拽旋转第三人称视角（左键/右键均支持在画布上拖转）
-    this.draggingCam = false;
+    // 多点触控安全的鼠标/手指拖拽旋转第三人称视角（不与左摇杆冲突）
+    this.camPtrId = null;
     this.lastPtr = { x: 0, y: 0 };
     const dom = this.renderer.domElement;
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
     dom.addEventListener('pointerdown', (e) => {
-      this.draggingCam = true;
+      if (this.camPtrId !== null) return;
+      this.camPtrId = e.pointerId;
       this.lastPtr = { x: e.clientX, y: e.clientY };
     });
     this._onPtrMove = (e) => {
-      if (!this.draggingCam) return;
+      if (e.pointerId !== this.camPtrId) return;
       const dx = e.clientX - this.lastPtr.x;
       const dy = e.clientY - this.lastPtr.y;
       this.lastPtr = { x: e.clientX, y: e.clientY };
       this.camYaw -= dx * 0.0065;
       this.camPitch = Math.max(-0.2, Math.min(1.25, this.camPitch + dy * 0.005));
     };
-    this._onPtrUp = () => { this.draggingCam = false; };
+    this._onPtrUp = (e) => {
+      if (e.pointerId === this.camPtrId) this.camPtrId = null;
+    };
     window.addEventListener('pointermove', this._onPtrMove);
     window.addEventListener('pointerup', this._onPtrUp);
+    window.addEventListener('pointercancel', this._onPtrUp);
 
     this._resizeObserver = new ResizeObserver(() => {
       if (this.destroyed || !this.renderer) return;
@@ -788,25 +805,27 @@ export class ZenRuntime {
       if (it.npcCooldown > 0) it.npcCooldown -= dt;
     }
 
-    // 2. 玩家移动输入（基于相机朝向）
-    let ix = 0;
-    let iz = 0;
+    // 2. 玩家移动输入（融合键盘 + 360° 模拟摇杆，基于相机朝向）
+    let ix = this.joy.x;
+    let iz = this.joy.y;
     if (this._isPressed('up')) iz -= 1;
     if (this._isPressed('down')) iz += 1;
     if (this._isPressed('left')) ix -= 1;
     if (this._isPressed('right')) ix += 1;
 
     let moving = false;
-    if (ix !== 0 || iz !== 0) {
-      const len = Math.hypot(ix, iz);
-      ix /= len;
-      iz /= len;
+    const mag = Math.hypot(ix, iz);
+    if (mag > 0.08) {
+      const clampedMag = Math.min(1, mag);
+      ix /= mag;
+      iz /= mag;
       const sin = Math.sin(this.camYaw);
       const cos = Math.cos(this.camYaw);
       const wx = ix * cos + iz * sin;
       const wz = -ix * sin + iz * cos;
-      this.playerVel.x = wx * this.moveSpeed;
-      this.playerVel.z = wz * this.moveSpeed;
+      const spd = this.moveSpeed * clampedMag;
+      this.playerVel.x = wx * spd;
+      this.playerVel.z = wz * spd;
       this.playerYaw = Math.atan2(-wx, -wz);
       moving = true;
     } else {
@@ -814,9 +833,15 @@ export class ZenRuntime {
       this.playerVel.z *= Math.max(0, 1 - dt * 12);
     }
 
-    if (this.grounded && this._isPressed('jump')) {
+    if (this.grounded) this.coyoteTimer = 0.13;
+    else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+    if (this.jumpBuffer > 0) this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
+
+    if (this.coyoteTimer > 0 && (this.jumpBuffer > 0 || this._isPressed('jump'))) {
       this.playerVel.y = this.jumpForce;
       this.grounded = false;
+      this.coyoteTimer = 0;
+      this.jumpBuffer = 0;
       this.audio.play('jump');
     }
 
@@ -1093,33 +1118,45 @@ export class ZenRuntime {
     for (const it of this.items2d) {
       it.prevX = it.x;
       it.prevY = it.y;
-      if (it.type === 'moving') {
+      if (it.type === 'moving' || it.type === 'hazard') {
         const axis = it.props?.axis || 'x';
-        const range = Number(it.props?.range ?? 120);
+        const range = Number(it.props?.range ?? 0);
         const speed = Number(it.props?.speed ?? 1.8);
-        const off = Math.sin(this.elapsed * speed) * range;
-        if (axis === 'y') it.y = it.baseY + off;
-        else it.x = it.baseX + off;
+        if (range > 0) {
+          const off = Math.sin(this.elapsed * speed) * range;
+          if (axis === 'y') it.y = it.baseY + off;
+          else it.x = it.baseX + off;
+        }
       }
       if (it.npcCooldown > 0) it.npcCooldown -= dt;
     }
 
     const p = this.p2d;
-    let mx = 0;
-    let my = 0;
-    if (this._isPressed('left')) { mx -= 1; p.facing = -1; }
-    if (this._isPressed('right')) { mx += 1; p.facing = 1; }
+    let mx = this.joy.x;
+    let my = this.joy.y;
+    if (this._isPressed('left')) mx -= 1;
+    if (this._isPressed('right')) mx += 1;
+    if (mx < -0.1) p.facing = -1;
+    else if (mx > 0.1) p.facing = 1;
+
     if (isTopDown) {
       if (this._isPressed('up')) my -= 1;
       if (this._isPressed('down')) my += 1;
-      if (mx !== 0 && my !== 0) { mx *= 0.707; my *= 0.707; }
+      const mLen = Math.hypot(mx, my);
+      if (mLen > 1) { mx /= mLen; my /= mLen; }
       p.vx = mx * this.moveSpeed;
       p.vy = my * this.moveSpeed;
     } else {
-      p.vx = mx * this.moveSpeed;
-      if (p.grounded && (this._isPressed('jump') || this._isPressed('up'))) {
+      p.vx = Math.max(-1, Math.min(1, mx)) * this.moveSpeed;
+      if (p.grounded) this.coyoteTimer = 0.13;
+      else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+      if (this.jumpBuffer > 0) this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
+      const wantJump = this.jumpBuffer > 0 || this._isPressed('jump') || this._isPressed('up') || this.joy.y < -0.58;
+      if (this.coyoteTimer > 0 && wantJump) {
         p.vy = -this.jumpForce;
         p.grounded = false;
+        this.coyoteTimer = 0;
+        this.jumpBuffer = 0;
         this.audio.play('jump');
       }
       p.vy += this.world2d.gravity * dt;
@@ -1437,7 +1474,10 @@ export class ZenRuntime {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     if (this._onPtrMove) window.removeEventListener('pointermove', this._onPtrMove);
-    if (this._onPtrUp) window.removeEventListener('pointerup', this._onPtrUp);
+    if (this._onPtrUp) {
+      window.removeEventListener('pointerup', this._onPtrUp);
+      window.removeEventListener('pointercancel', this._onPtrUp);
+    }
     if (this._resizeObserver) this._resizeObserver.disconnect();
     if (this.renderer) {
       this.renderer.dispose();

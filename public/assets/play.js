@@ -121,21 +121,78 @@ if (cfgEl && host) {
     resetBtn.addEventListener('click', () => runtime.reset());
   }
 
+  // 移动端/iOS/WebView 全兼容双模式全屏（原生 Fullscreen API + CSS 沉浸式全屏回退）
   const fsBtn = document.getElementById('play-fs-btn');
+  const exitFsBtn = document.getElementById('hud-exit-fs-btn');
   const vpWrap = document.getElementById('play-viewport-wrap');
-  if (fsBtn && vpWrap) {
+  let pseudoFs = false;
+
+  function syncFsState() {
+    const nativeFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    const active = nativeFs || pseudoFs;
+    document.body.classList.toggle('zg-pseudo-fs', pseudoFs);
+    if (vpWrap) vpWrap.classList.toggle('is-pseudo-fs', pseudoFs);
+    if (exitFsBtn) exitFsBtn.hidden = !active;
+    if (fsBtn) {
+      const sp = fsBtn.querySelector('span');
+      if (sp) sp.textContent = active ? '退出' : '全屏';
+    }
+    window.setTimeout(() => window.dispatchEvent(new Event('resize')), 60);
+  }
+
+  function enterFullscreen() {
+    if (!vpWrap) return;
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isEmbeddedApp = navigator.userAgent.includes('ZenGamesApp');
+    const req = vpWrap.requestFullscreen || vpWrap.webkitRequestFullscreen;
+    if (!isIOS && !isEmbeddedApp && typeof req === 'function') {
+      Promise.resolve(req.call(vpWrap))
+        .then(() => {
+          screen.orientation?.lock?.('landscape').catch(() => {});
+          syncFsState();
+        })
+        .catch(() => {
+          pseudoFs = true;
+          syncFsState();
+        });
+    } else {
+      pseudoFs = true;
+      syncFsState();
+    }
+  }
+
+  function exitFullscreen() {
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      const ex = document.exitFullscreen || document.webkitExitFullscreen;
+      Promise.resolve(ex?.call(document)).catch(() => {});
+    }
+    pseudoFs = false;
+    syncFsState();
+  }
+
+  if (fsBtn) {
     fsBtn.addEventListener('click', () => {
-      if (!document.fullscreenElement) {
-        vpWrap.requestFullscreen?.().catch(() => {});
+      if (pseudoFs || document.fullscreenElement || document.webkitFullscreenElement) {
+        exitFullscreen();
       } else {
-        document.exitFullscreen?.().catch(() => {});
+        enterFullscreen();
       }
     });
   }
+  if (exitFsBtn) {
+    exitFsBtn.addEventListener('click', exitFullscreen);
+  }
+  document.addEventListener('fullscreenchange', syncFsState);
+  document.addEventListener('webkitfullscreenchange', syncFsState);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && pseudoFs) exitFullscreen();
+  });
 
-  // 移动端/平板虚拟手柄（自动检测触控设备，也允许手动开关）
+  // 移动端/平板 360° 模拟摇杆 + 跳跃/视角多点触控
   const touchRoot = document.getElementById('touch-controls');
   const touchToggle = document.getElementById('play-touch-toggle');
+  const joyBase = document.getElementById('joy-base');
+  const joyKnob = document.getElementById('joy-knob');
   const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
   if (touchRoot) {
     touchRoot.hidden = !isTouch;
@@ -144,15 +201,78 @@ if (cfgEl && host) {
         touchRoot.hidden = !touchRoot.hidden;
       });
     }
+
+    if (joyBase && joyKnob) {
+      let joyPtrId = null;
+      const maxRadius = 42;
+
+      const updateJoy = (clientX, clientY) => {
+        const rect = joyBase.getBoundingClientRect();
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        let dx = clientX - cx;
+        let dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxRadius) {
+          dx = (dx / dist) * maxRadius;
+          dy = (dy / dist) * maxRadius;
+        }
+        joyKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+        const deadzone = 0.14;
+        const nx = dx / maxRadius;
+        const ny = dy / maxRadius;
+        const mag = Math.hypot(nx, ny);
+        if (mag < deadzone) {
+          runtime.setJoystick(0, 0);
+        } else {
+          runtime.setJoystick(nx, ny);
+        }
+      };
+
+      const resetJoy = () => {
+        joyPtrId = null;
+        joyBase.classList.remove('is-active');
+        joyKnob.style.transform = 'translate(0px, 0px)';
+        runtime.setJoystick(0, 0);
+      };
+
+      joyBase.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        joyPtrId = ev.pointerId;
+        joyBase.setPointerCapture?.(ev.pointerId);
+        joyBase.classList.add('is-active');
+        updateJoy(ev.clientX, ev.clientY);
+      });
+
+      joyBase.addEventListener('pointermove', (ev) => {
+        if (ev.pointerId !== joyPtrId) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        updateJoy(ev.clientX, ev.clientY);
+      });
+
+      const endJoy = (ev) => {
+        if (ev.pointerId !== joyPtrId) return;
+        ev.preventDefault();
+        resetJoy();
+      };
+      joyBase.addEventListener('pointerup', endJoy);
+      joyBase.addEventListener('pointercancel', endJoy);
+      joyBase.addEventListener('lostpointercapture', resetJoy);
+    }
+
     touchRoot.querySelectorAll('[data-key]').forEach((btn) => {
       const k = btn.getAttribute('data-key');
       const down = (ev) => {
         ev.preventDefault();
+        ev.stopPropagation();
         btn.classList.add('is-pressed');
         runtime.setVirtualKey(k, true);
       };
       const up = (ev) => {
         ev.preventDefault();
+        ev.stopPropagation();
         btn.classList.remove('is-pressed');
         runtime.setVirtualKey(k, false);
       };
@@ -163,7 +283,10 @@ if (cfgEl && host) {
     });
     const touchCam = touchRoot.querySelector('[data-action="cam"]');
     if (touchCam) {
-      touchCam.addEventListener('click', () => runtime.cycleCameraMode());
+      touchCam.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        runtime.cycleCameraMode();
+      });
     }
   }
 

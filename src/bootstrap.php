@@ -486,6 +486,15 @@ function game_cover_url(array $game): string
     return '';
 }
 
+function is_app_embed(): bool
+{
+    if (($_GET['embed'] ?? '') === '1') {
+        return true;
+    }
+    $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+    return $ua !== '' && str_contains($ua, 'ZenGamesApp');
+}
+
 function render(string $view, array $vars = [], string $layout = 'layout'): never
 {
     $user = $vars['user'] ?? current_user();
@@ -494,6 +503,7 @@ function render(string $view, array $vars = [], string $layout = 'layout'): neve
     $vars['flash'] = $vars['flash'] ?? flash_pop();
     $vars['csrf'] = csrf_token();
     $vars['isAdmin'] = is_admin($user);
+    $vars['embedMode'] = !empty($vars['embedMode']) || is_app_embed();
     $vars['pageTitle'] = $vars['title'] ?? site_name();
 
     extract($vars, EXTR_SKIP);

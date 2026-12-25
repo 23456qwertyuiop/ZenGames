@@ -1536,12 +1536,66 @@ code {
   line-height: 1.5;
 }
 
-/* 移动端/平板虚拟触控手柄 */
+/* 移动端/平板 360° 虚拟摇杆与沉浸式全屏 */
+.zg-embed .main-content {
+  padding-top: 12px;
+  padding-bottom: 18px;
+}
+
+.zg-embed.zg-fullbleed .studio-shell-main {
+  height: 100dvh;
+}
+
+.zg-embed .play-stage-card {
+  padding: 8px;
+  border-radius: var(--md-shape-md);
+}
+
+.zg-embed .play-stage-bar {
+  padding-left: 74px;
+}
+
+.zg-embed .viewport-wrap.is-pseudo-fs .hud-top-left {
+  padding-left: 72px;
+}
+
+.zg-embed .viewport-wrap {
+  aspect-ratio: auto;
+  height: calc(100dvh - 116px);
+  min-height: 240px;
+  max-height: none;
+}
+
+body.zg-pseudo-fs {
+  overflow: hidden;
+}
+
+.viewport-wrap.is-pseudo-fs {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-height: none;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+  z-index: 9999;
+}
+
+.hud-exit-fs {
+  background: rgba(20, 28, 36, 0.84);
+  color: #ffffff;
+}
+
+.hud-exit-fs[hidden] {
+  display: none;
+}
+
 .touch-controls {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 14px;
+  left: 18px;
+  right: 18px;
+  bottom: 18px;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -1558,25 +1612,56 @@ code {
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
-.dpad-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 46px);
-  grid-template-rows: repeat(2, 46px);
-  gap: 6px;
+.joy-base {
+  position: relative;
+  width: 124px;
+  height: 124px;
+  border-radius: 9999px;
+  background: rgba(20, 28, 36, 0.36);
+  border: 2px solid rgba(255, 255, 255, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+}
+
+.joy-base.is-active {
+  background: rgba(20, 28, 36, 0.52);
+  border-color: rgba(255, 255, 255, 0.78);
+}
+
+.joy-ring {
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+}
+
+.joy-knob {
+  position: absolute;
+  width: 52px;
+  height: 52px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 3px solid var(--md-primary);
+  pointer-events: none;
+  will-change: transform;
 }
 
 .touch-btn {
   border: 0;
   border-radius: 14px;
-  background: rgba(20, 28, 36, 0.72);
+  background: rgba(20, 28, 36, 0.68);
   color: #ffffff;
-  font-size: 15px;
-  font-weight: 700;
-  min-width: 46px;
-  min-height: 46px;
+  font-size: 16px;
+  font-weight: 800;
+  min-width: 50px;
+  min-height: 50px;
   cursor: pointer;
   touch-action: none;
 }
@@ -1584,13 +1669,15 @@ code {
 .touch-btn:active,
 .touch-btn.is-pressed {
   background: var(--md-primary);
+  transform: scale(0.95);
 }
 
 .touch-jump {
-  width: 68px;
-  height: 68px;
+  width: 76px;
+  height: 76px;
   border-radius: var(--md-shape-full);
   background: rgba(24, 115, 211, 0.88);
+  border: 2px solid rgba(255, 255, 255, 0.65);
 }
 
 .touch-cam {

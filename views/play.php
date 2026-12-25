@@ -62,6 +62,7 @@ $av = $user !== null ? $user['avatar'] : default_avatar();
             <span class="live-dot"></span>
             <span id="hud-mp-room">—</span>
           </div>
+          <button type="button" class="btn btn-tonal btn-xs hud-exit-fs" id="hud-exit-fs-btn" hidden>退出全屏</button>
         </div>
       </div>
 
@@ -74,13 +75,9 @@ $av = $user !== null ? $user['avatar'] : default_avatar();
 
       <div class="touch-controls" id="touch-controls" hidden>
         <div class="touch-pad-left">
-          <div class="dpad-grid">
-            <span></span>
-            <button type="button" class="touch-btn" data-key="up" aria-label="上">▲</button>
-            <span></span>
-            <button type="button" class="touch-btn" data-key="left" aria-label="左">◀</button>
-            <button type="button" class="touch-btn" data-key="down" aria-label="下">▼</button>
-            <button type="button" class="touch-btn" data-key="right" aria-label="右">▶</button>
+          <div class="joy-base" id="joy-base" data-testid="virtual-joystick" aria-label="虚拟摇杆">
+            <div class="joy-ring"></div>
+            <div class="joy-knob" id="joy-knob"></div>
           </div>
         </div>
         <div class="touch-pad-right">
