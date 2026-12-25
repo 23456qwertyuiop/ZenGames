@@ -281,6 +281,7 @@ if (bootEl) {
       if (timerEl) timerEl.textContent = Math.max(0, Math.ceil((state.race_left_ms || 0) / 1000)) + 's';
     } else if (state.status === 'finished') {
       runtime.setMovementLocked(true);
+      runtime.releasePointerLock();
       if (syncTimer) {
         window.clearInterval(syncTimer);
         syncTimer = 0;

@@ -638,8 +638,17 @@ export class ZenRuntime {
   }
 
   _dialog(msg) {
+    this.releasePointerLock();
     if (this.callbacks.onDialog) this.callbacks.onDialog(msg);
     else this._toast(msg);
+  }
+
+  releasePointerLock() {
+    if (this.renderer && document.pointerLockElement === this.renderer.domElement) {
+      try {
+        document.exitPointerLock?.();
+      } catch (_) {}
+    }
   }
 
   _handleKey(e, down) {
@@ -903,34 +912,68 @@ export class ZenRuntime {
     this.playerYaw = 0;
     this.camYaw = 0;
     this.camPitch = 0.32;
+    this.camDistance = Number(this.sceneData.camera?.distance ?? 9.5);
     this.grounded = false;
     this.walkPhase = 0;
     this.avatar3D.position.copy(this.playerPos);
 
-    // 多点触控安全的鼠标/手指拖拽旋转第三人称视角（不与左摇杆冲突）
+    // 桌面端点击画布直接 Pointer Lock 捕获鼠标自由转视角（ESC 释放）+ 滚轮缩放；移动端保持多点触控拖转
     this.camPtrId = null;
     this.lastPtr = { x: 0, y: 0 };
     const dom = this.renderer.domElement;
+    dom.style.cursor = 'crosshair';
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
+
     dom.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button === 0) {
+        if (document.pointerLockElement !== dom && typeof dom.requestPointerLock === 'function') {
+          try {
+            const p = dom.requestPointerLock();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch (_) {}
+        }
+      }
+      if (document.pointerLockElement === dom) return;
       if (this.camPtrId !== null) return;
       this.camPtrId = e.pointerId;
       this.lastPtr = { x: e.clientX, y: e.clientY };
     });
+
+    this._onLockedMouseMove = (e) => {
+      if (document.pointerLockElement !== dom) return;
+      const mx = e.movementX || 0;
+      const my = e.movementY || 0;
+      // 过滤偶发单帧极大跳变（部分触控板/浏览器在锁定瞬间会报异常值）
+      if (Math.abs(mx) > 260 || Math.abs(my) > 260) return;
+      this.camYaw -= mx * 0.0032;
+      this.camPitch = Math.max(-0.22, Math.min(1.25, this.camPitch + my * 0.0026));
+    };
+
     this._onPtrMove = (e) => {
+      if (document.pointerLockElement === dom) return;
       if (e.pointerId !== this.camPtrId) return;
       const dx = e.clientX - this.lastPtr.x;
       const dy = e.clientY - this.lastPtr.y;
       this.lastPtr = { x: e.clientX, y: e.clientY };
       this.camYaw -= dx * 0.0065;
-      this.camPitch = Math.max(-0.2, Math.min(1.25, this.camPitch + dy * 0.005));
+      this.camPitch = Math.max(-0.22, Math.min(1.25, this.camPitch + dy * 0.005));
     };
+
     this._onPtrUp = (e) => {
       if (e.pointerId === this.camPtrId) this.camPtrId = null;
     };
+
+    this._onWheel = (e) => {
+      if (this.cameraMode !== 'third_person') return;
+      e.preventDefault();
+      this.camDistance = Math.max(4.5, Math.min(18, this.camDistance + Math.sign(e.deltaY) * 0.8));
+    };
+
+    document.addEventListener('mousemove', this._onLockedMouseMove);
     window.addEventListener('pointermove', this._onPtrMove);
     window.addEventListener('pointerup', this._onPtrUp);
     window.addEventListener('pointercancel', this._onPtrUp);
+    dom.addEventListener('wheel', this._onWheel, { passive: false });
 
     this._resizeObserver = new ResizeObserver(() => {
       if (this.destroyed || !this.renderer) return;
@@ -1275,7 +1318,7 @@ export class ZenRuntime {
 
     // 5. 更新镜头位置（支持第三人称、第一人称、俯视、固定机位）
     const camCfg = this.sceneData.camera || {};
-    const dist = Number(camCfg.distance ?? 9.5);
+    const dist = this.camDistance ?? Number(camCfg.distance ?? 9.5);
     const height = Number(camCfg.height ?? 4.2);
     if (this.cameraMode === 'first_person') {
       this.camera.position.set(this.playerPos.x, this.playerPos.y + 1.85, this.playerPos.z);
@@ -1730,9 +1773,11 @@ export class ZenRuntime {
 
   destroy() {
     this.destroyed = true;
+    this.releasePointerLock();
     if (this.rafId) cancelAnimationFrame(this.rafId);
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
+    if (this._onLockedMouseMove) document.removeEventListener('mousemove', this._onLockedMouseMove);
     if (this._onPtrMove) window.removeEventListener('pointermove', this._onPtrMove);
     if (this._onPtrUp) {
       window.removeEventListener('pointerup', this._onPtrUp);
