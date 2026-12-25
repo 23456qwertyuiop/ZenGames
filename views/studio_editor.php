@@ -282,6 +282,23 @@ $is3d = ($game['engine_mode'] === '3d');
             </label>
           <?php endif; ?>
         </div>
+
+        <div class="divider"></div>
+        <h3 class="inspector-h3">联机</h3>
+        <div class="form-grid">
+          <label class="field field-full check-field">
+            <input type="checkbox" id="st-mp-enabled">
+            <span>启用多人联机</span>
+          </label>
+          <label class="field field-full check-field">
+            <input type="checkbox" id="st-mp-chat">
+            <span>启用房间聊天</span>
+          </label>
+          <label class="field field-full">
+            <span>房间人数上限</span>
+            <input type="number" id="st-mp-max" min="2" max="32" step="1">
+          </label>
+        </div>
       </div>
 
       <div class="panel-pane" id="right-script">

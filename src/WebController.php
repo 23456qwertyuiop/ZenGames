@@ -92,6 +92,11 @@ final class WebController
             $sceneData = ZenGamesTemplates::buildScene('3d_blank');
         }
 
+        $mpCfg = is_array($sceneData['multiplayer'] ?? null) ? $sceneData['multiplayer'] : [];
+        $mpEnabled = ($mpCfg['enabled'] ?? true) !== false;
+        $mpChat = ($mpCfg['enableChat'] ?? true) !== false;
+        $initialRoom = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($_GET['room'] ?? '')) ?: '');
+
         $runtimeConfig = [
             'mode' => 'play',
             'slug' => (string) $game['slug'],
@@ -102,6 +107,12 @@ final class WebController
             'scene' => $sceneData,
             'playerAvatar' => $user !== null ? $user['avatar'] : default_avatar(),
             'playerName' => $user !== null ? (string) $user['display_name'] : '游客玩家',
+            'multiplayer' => [
+                'enabled' => $mpEnabled,
+                'enableChat' => $mpChat,
+                'maxPlayers' => max(2, min(32, (int) ($mpCfg['maxPlayers'] ?? 16))),
+                'initialRoom' => $initialRoom,
+            ],
             'csrf' => csrf_token(),
         ];
 
@@ -113,12 +124,14 @@ final class WebController
             'liked' => $liked,
             'canManage' => $canManage,
             'isPreview' => $isPreview,
+            'mpEnabled' => $mpEnabled,
+            'mpChat' => $mpChat,
             'runtimeConfig' => $runtimeConfig,
             'embedMode' => (($_GET['embed'] ?? '') === '1'),
             'nav' => 'home',
             'extraScripts' => [
-                ['src' => '/assets/engine.js?v=2', 'type' => 'module'],
-                ['src' => '/assets/play.js?v=2', 'type' => 'module'],
+                ['src' => '/assets/engine.js?v=3', 'type' => 'module'],
+                ['src' => '/assets/play.js?v=3', 'type' => 'module'],
             ],
         ]);
     }
@@ -186,8 +199,8 @@ final class WebController
             'nav' => 'studio',
             'fullBleed' => true,
             'extraScripts' => [
-                ['src' => '/assets/engine.js?v=2', 'type' => 'module'],
-                ['src' => '/assets/studio.js?v=2', 'type' => 'module'],
+                ['src' => '/assets/engine.js?v=3', 'type' => 'module'],
+                ['src' => '/assets/studio.js?v=3', 'type' => 'module'],
             ],
         ]);
     }

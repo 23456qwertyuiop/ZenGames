@@ -5,6 +5,7 @@ require_once dirname(__DIR__) . '/src/bootstrap.php';
 require_once ZG_ROOT . '/src/GameService.php';
 require_once ZG_ROOT . '/src/ZipService.php';
 require_once ZG_ROOT . '/src/ApiController.php';
+require_once ZG_ROOT . '/src/MultiplayerController.php';
 require_once ZG_ROOT . '/src/WebController.php';
 require_once ZG_ROOT . '/src/AdminController.php';
 
@@ -173,6 +174,23 @@ try {
     }
     if ($method === 'POST' && preg_match('#^/api/db/([A-Za-z0-9_-]+)/leaderboard/([A-Za-z0-9_-]+)/reset$#', $path, $m)) {
         ApiController::dbLeaderboardReset($m[1], $m[2]);
+    }
+
+    // 联机房间、实时同步与聊天 API (ZenNet)
+    if ($method === 'GET' && preg_match('#^/api/mp/([A-Za-z0-9_-]+)/rooms$#', $path, $m)) {
+        MultiplayerController::listRooms($m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/mp/([A-Za-z0-9_-]+)/join$#', $path, $m)) {
+        MultiplayerController::join($m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/mp/([A-Za-z0-9_-]+)/sync$#', $path, $m)) {
+        MultiplayerController::sync($m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/mp/([A-Za-z0-9_-]+)/chat$#', $path, $m)) {
+        MultiplayerController::chat($m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/mp/([A-Za-z0-9_-]+)/leave$#', $path, $m)) {
+        MultiplayerController::leave($m[1]);
     }
 
     if (str_starts_with($path, '/api/')) {

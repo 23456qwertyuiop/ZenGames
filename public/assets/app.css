@@ -869,6 +869,194 @@ code {
   padding: 0;
 }
 
+/* ZenNet 联机房间与实时聊天 */
+.live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #1fa36b;
+  flex-shrink: 0;
+}
+
+.metric-online {
+  color: var(--md-success);
+  font-weight: 700;
+}
+
+.hud-mp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mp-panel {
+  background: var(--md-surface-low);
+  border-radius: var(--md-shape-lg);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mp-panel[hidden],
+.mp-lobby-view[hidden],
+.mp-active-view[hidden],
+.live-dot[hidden] {
+  display: none;
+}
+
+.mp-lobby-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mp-code-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mp-code-form input {
+  width: 112px;
+  height: 36px;
+  text-transform: uppercase;
+  font-family: var(--font-mono);
+}
+
+.mp-rooms-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mp-room-chip {
+  border: 0;
+  border-radius: var(--md-shape-full);
+  background: var(--md-surface-lowest);
+  color: var(--md-on-surface);
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mp-room-chip:hover {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.mp-active-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mp-room-meta,
+.mp-active-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mp-active-grid {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.mp-roster {
+  background: var(--md-surface-lowest);
+  border-radius: var(--md-shape-md);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 156px;
+  overflow-y: auto;
+}
+
+.mp-player-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding: 4px 6px;
+  border-radius: var(--md-shape-sm);
+}
+
+.mp-player-row.is-self {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.mp-av-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--md-primary);
+  flex-shrink: 0;
+}
+
+.mp-player-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.mp-player-score {
+  font-size: 12px;
+}
+
+.mp-chat-box {
+  background: var(--md-surface-lowest);
+  border-radius: var(--md-shape-md);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mp-chat-log {
+  height: 106px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.mp-chat-line {
+  word-break: break-word;
+}
+
+.mp-chat-form {
+  display: flex;
+  gap: 6px;
+}
+
+.mp-chat-form input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .mp-active-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* 首页大厅：搜索栏 + 排序/分类 + 平铺游戏卡片 */
 .store-header {
   display: flex;

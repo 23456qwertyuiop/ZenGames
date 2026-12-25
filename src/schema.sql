@@ -132,3 +132,46 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS mp_rooms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    room_code TEXT NOT NULL,
+    name TEXT NOT NULL,
+    is_private INTEGER NOT NULL DEFAULT 0,
+    max_players INTEGER NOT NULL DEFAULT 16,
+    host_key TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (game_id, room_code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mp_rooms_game ON mp_rooms(game_id, is_private, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS mp_players (
+    room_id INTEGER NOT NULL REFERENCES mp_rooms(id) ON DELETE CASCADE,
+    player_key TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    avatar_json TEXT NOT NULL,
+    x REAL NOT NULL DEFAULT 0,
+    y REAL NOT NULL DEFAULT 0,
+    z REAL NOT NULL DEFAULT 0,
+    yaw REAL NOT NULL DEFAULT 0,
+    anim TEXT NOT NULL DEFAULT 'idle',
+    score REAL NOT NULL DEFAULT 0,
+    last_seen_ms INTEGER NOT NULL,
+    PRIMARY KEY (room_id, player_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mp_players_seen ON mp_players(room_id, last_seen_ms);
+
+CREATE TABLE IF NOT EXISTS mp_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_id INTEGER NOT NULL REFERENCES mp_rooms(id) ON DELETE CASCADE,
+    player_key TEXT NOT NULL,
+    sender_name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_mp_messages_room ON mp_messages(room_id, id DESC);

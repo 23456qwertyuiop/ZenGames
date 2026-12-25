@@ -27,7 +27,8 @@ final class ZenGamesDatabase
         $pdo->exec('PRAGMA busy_timeout = 5000');
 
         $hasGames = (bool) $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='games'")->fetchColumn();
-        if ($isNew || !$hasGames) {
+        $hasMpRooms = (bool) $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='mp_rooms'")->fetchColumn();
+        if ($isNew || !$hasGames || !$hasMpRooms) {
             $schema = file_get_contents(ZG_ROOT . '/src/schema.sql');
             if ($schema === false) {
                 throw new RuntimeException('Cannot read src/schema.sql');

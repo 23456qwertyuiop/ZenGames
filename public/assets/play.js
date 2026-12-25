@@ -1,4 +1,4 @@
-import { ZenRuntime } from './engine.js';
+import { ZenRuntime, ZenMultiplayerClient } from './engine.js';
 
 const cfgEl = document.getElementById('zg-play-config');
 const host = document.getElementById('play-canvas-host');
@@ -235,5 +235,177 @@ if (cfgEl && host) {
   const lbRefresh = document.getElementById('lb-refresh-btn');
   if (lbRefresh) {
     lbRefresh.addEventListener('click', () => refreshLeaderboard());
+  }
+
+  // -------------------- ZenNet 联机房间与实时聊天 --------------------
+  const mpCfg = config.multiplayer || {};
+  const mpToggleBtn = document.getElementById('mp-toggle-btn');
+  const mpToggleLabel = document.getElementById('mp-toggle-label');
+  const mpLiveDot = document.getElementById('mp-live-dot');
+  const mpPanel = document.getElementById('mp-panel');
+  const mpLobbyView = document.getElementById('mp-lobby-view');
+  const mpActiveView = document.getElementById('mp-active-view');
+  const mpRoomsList = document.getElementById('mp-rooms-list');
+  const mpRoster = document.getElementById('mp-roster');
+  const mpChatLog = document.getElementById('mp-chat-log');
+  const mpChatForm = document.getElementById('mp-chat-form');
+  const mpChatInput = document.getElementById('mp-chat-input');
+  const hudMpPill = document.getElementById('hud-mp-pill');
+  const hudMpRoom = document.getElementById('hud-mp-room');
+
+  if (mpCfg.enabled !== false && mpPanel) {
+    const mp = new ZenMultiplayerClient(runtime, config, {
+      onJoined(data) {
+        if (mpLobbyView) mpLobbyView.hidden = true;
+        if (mpActiveView) mpActiveView.hidden = false;
+        if (mpLiveDot) mpLiveDot.hidden = false;
+        if (mpToggleBtn) {
+          mpToggleBtn.classList.remove('btn-tonal');
+          mpToggleBtn.classList.add('btn-primary');
+        }
+        const rn = document.getElementById('mp-room-name');
+        const rc = document.getElementById('mp-room-code');
+        if (rn) rn.textContent = data.room.name;
+        if (rc) rc.textContent = data.room.room_code;
+        if (hudMpPill) hudMpPill.hidden = false;
+        updateRoomCount((data.players || []).length, data.room.max_players, data.room.room_code);
+        window.ZenGamesUI?.toast('已加入联机房间 ' + data.room.room_code);
+      },
+      onPlayers(players, selfKey) {
+        if (mp.room) {
+          updateRoomCount(players.length, mp.room.max_players, mp.room.room_code);
+        }
+        if (!mpRoster) return;
+        mpRoster.innerHTML = '';
+        players.forEach((p) => {
+          const row = document.createElement('div');
+          row.className = 'mp-player-row' + (p.player_key === selfKey ? ' is-self' : '');
+          const dot = document.createElement('span');
+          dot.className = 'mp-av-dot';
+          if (p.avatar && p.avatar.torsoColor && /^#[0-9a-fA-F]{6}$/.test(p.avatar.torsoColor)) {
+            dot.style.backgroundColor = p.avatar.torsoColor;
+          }
+          const name = document.createElement('span');
+          name.className = 'mp-player-name';
+          name.textContent = p.display_name + (p.player_key === selfKey ? '（我）' : '');
+          const sc = document.createElement('strong');
+          sc.className = 'mp-player-score';
+          sc.textContent = String(Math.round(p.score || 0));
+          row.append(dot, name, sc);
+          mpRoster.appendChild(row);
+        });
+      },
+      onMessages(msgs, replace) {
+        if (!mpChatLog) return;
+        if (replace) mpChatLog.innerHTML = '';
+        msgs.forEach((m) => {
+          const line = document.createElement('div');
+          line.className = 'mp-chat-line';
+          const who = document.createElement('strong');
+          who.textContent = m.sender_name + '：';
+          const txt = document.createElement('span');
+          txt.textContent = m.body;
+          line.append(who, txt);
+          mpChatLog.appendChild(line);
+        });
+        mpChatLog.scrollTop = mpChatLog.scrollHeight;
+      },
+      onLeft() {
+        if (mpLobbyView) mpLobbyView.hidden = false;
+        if (mpActiveView) mpActiveView.hidden = true;
+        if (mpLiveDot) mpLiveDot.hidden = true;
+        if (mpToggleBtn) {
+          mpToggleBtn.classList.remove('btn-primary');
+          mpToggleBtn.classList.add('btn-tonal');
+        }
+        if (mpToggleLabel) mpToggleLabel.textContent = '联机';
+        if (hudMpPill) hudMpPill.hidden = true;
+        loadRooms();
+      },
+    });
+
+    function updateRoomCount(cnt, maxP, code) {
+      const cntEl = document.getElementById('mp-room-count');
+      if (cntEl) cntEl.textContent = `${cnt}/${maxP}`;
+      if (mpToggleLabel) mpToggleLabel.textContent = `${code} · ${cnt}人`;
+      if (hudMpRoom) hudMpRoom.textContent = `${code} · ${cnt}人`;
+    }
+
+    async function loadRooms() {
+      if (!mpRoomsList) return;
+      try {
+        const data = await mp.listRooms();
+        mpRoomsList.innerHTML = '';
+        if (!data.ok || !data.rooms || data.rooms.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'empty-inline';
+          empty.textContent = '暂无公开房间';
+          mpRoomsList.appendChild(empty);
+          return;
+        }
+        data.rooms.forEach((r) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'mp-room-chip';
+          btn.textContent = `${r.name} (${r.room_code}) · ${r.online}/${r.max_players}`;
+          btn.addEventListener('click', () => joinRoom({ roomCode: r.room_code }));
+          mpRoomsList.appendChild(btn);
+        });
+      } catch (_) {}
+    }
+
+    async function joinRoom(opts) {
+      const res = await mp.join(opts);
+      if (!res.ok) {
+        window.ZenGamesUI?.toast(res.error || '加入房间失败', true);
+      }
+    }
+
+    if (mpToggleBtn) {
+      mpToggleBtn.addEventListener('click', () => {
+        mpPanel.hidden = !mpPanel.hidden;
+        if (!mpPanel.hidden && !mp.connected) {
+          loadRooms();
+        }
+      });
+    }
+
+    document.getElementById('mp-quick-join-btn')?.addEventListener('click', () => joinRoom({}));
+    document.getElementById('mp-create-private-btn')?.addEventListener('click', () => joinRoom({ create: true, isPrivate: true }));
+    document.getElementById('mp-refresh-rooms-btn')?.addEventListener('click', loadRooms);
+    document.getElementById('mp-leave-btn')?.addEventListener('click', () => {
+      mp.leave();
+      window.ZenGamesUI?.toast('已断开联机');
+    });
+
+    document.getElementById('mp-code-form')?.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const code = document.getElementById('mp-code-input')?.value.trim() || '';
+      if (!code) return;
+      joinRoom({ roomCode: code });
+    });
+
+    document.getElementById('mp-copy-invite-btn')?.addEventListener('click', () => {
+      if (!mp.room) return;
+      const url = `${window.location.origin}/play/${encodeURIComponent(config.slug)}?room=${encodeURIComponent(mp.room.room_code)}`;
+      navigator.clipboard?.writeText(url).then(() => window.ZenGamesUI?.toast('已复制房间邀请链接'));
+    });
+
+    if (mpChatForm && mpChatInput) {
+      mpChatForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const text = mpChatInput.value.trim();
+        if (!text) return;
+        mpChatInput.value = '';
+        const res = await mp.sendChat(text);
+        if (!res.ok) window.ZenGamesUI?.toast(res.error || '发送失败', true);
+      });
+    }
+
+    // 带 ?room=CODE 邀请链接进入时自动连接对应房间
+    if (mpCfg.initialRoom) {
+      mpPanel.hidden = false;
+      joinRoom({ roomCode: mpCfg.initialRoom });
+    }
   }
 }

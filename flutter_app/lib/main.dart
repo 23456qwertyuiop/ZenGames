@@ -69,6 +69,7 @@ class GameItem {
     required this.authorName,
     required this.playCount,
     required this.likeCount,
+    required this.onlineCount,
     required this.isFeatured,
     required this.isOfficial,
   });
@@ -85,6 +86,7 @@ class GameItem {
   final String authorName;
   final int playCount;
   final int likeCount;
+  final int onlineCount;
   final bool isFeatured;
   final bool isOfficial;
 
@@ -102,6 +104,7 @@ class GameItem {
       authorName: (j['author_name'] ?? '').toString(),
       playCount: (j['play_count'] as num?)?.toInt() ?? 0,
       likeCount: (j['like_count'] as num?)?.toInt() ?? 0,
+      onlineCount: (j['online_count'] as num?)?.toInt() ?? 0,
       isFeatured: j['is_featured'] == true,
       isOfficial: j['is_official'] == true,
     );
@@ -589,6 +592,18 @@ class _GameTileCard extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (game.onlineCount > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Text(
+                              '● ${game.onlineCount}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF146C2E),
+                              ),
+                            ),
+                          ),
                         Text(
                           '▶ ${game.playCount}',
                           style: const TextStyle(

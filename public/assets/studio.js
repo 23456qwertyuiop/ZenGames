@@ -16,6 +16,7 @@ if (bootEl && canvasHost) {
   sceneData.world = sceneData.world || {};
   sceneData.camera = sceneData.camera || { mode: is3d ? 'third_person' : 'side_2d' };
   sceneData.avatar = sceneData.avatar || { usePlayerAvatar: true, speed: is3d ? 8 : 300, jumpForce: is3d ? 10.5 : 560 };
+  sceneData.multiplayer = sceneData.multiplayer || { enabled: true, enableChat: true, maxPlayers: 16 };
 
   let assets = Array.isArray(boot.assets) ? boot.assets : [];
   let selectedId = sceneData.objects[0] ? sceneData.objects[0].id : null;
@@ -751,6 +752,11 @@ if (bootEl && canvasHost) {
     setVal('st-world-fog', sceneData.world.fogDensity ?? 0.006);
     setVal('st-world-width', sceneData.world.width ?? 1600);
     setVal('st-world-height', sceneData.world.height ?? 720);
+
+    sceneData.multiplayer = sceneData.multiplayer || { enabled: true, enableChat: true, maxPlayers: 16 };
+    setChk('st-mp-enabled', sceneData.multiplayer.enabled !== false);
+    setChk('st-mp-chat', sceneData.multiplayer.enableChat !== false);
+    setVal('st-mp-max', sceneData.multiplayer.maxPlayers ?? 16);
   }
 
   const onBind = (id, ev, fn) => document.getElementById(id)?.addEventListener(ev, (e) => { markDirty(); fn(e.target); });
@@ -767,6 +773,9 @@ if (bootEl && canvasHost) {
   onBind('st-world-fog', 'change', (el) => { sceneData.world.fogDensity = Number(el.value); });
   onBind('st-world-width', 'change', (el) => { sceneData.world.width = Number(el.value) || 1600; refreshViewport(); });
   onBind('st-world-height', 'change', (el) => { sceneData.world.height = Number(el.value) || 720; refreshViewport(); });
+  onBind('st-mp-enabled', 'change', (el) => { sceneData.multiplayer.enabled = el.checked; });
+  onBind('st-mp-chat', 'change', (el) => { sceneData.multiplayer.enableChat = el.checked; });
+  onBind('st-mp-max', 'change', (el) => { sceneData.multiplayer.maxPlayers = Math.max(2, Math.min(32, Number(el.value) || 16)); });
 
   // -------------------- 可视化触发规则 + ZenScript 脚本 --------------------
   const trListEl = document.getElementById('st-triggers-list');

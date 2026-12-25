@@ -90,6 +90,9 @@ $buildQuery = static function (array $override) use ($q, $category, $mode, $sort
             <div class="game-card-foot">
               <span class="game-author"><?= e($g['author_name']) ?></span>
               <span class="game-metrics">
+                <?php if ((int) ($g['online_count'] ?? 0) > 0): ?>
+                  <span class="metric-online"><span class="live-dot"></span><?= (int) $g['online_count'] ?></span>
+                <?php endif; ?>
                 <span><?= zg_icon('play', 13) ?><?= (int) $g['play_count'] ?></span>
                 <span><?= zg_icon('heart', 13) ?><?= (int) $g['like_count'] ?></span>
               </span>

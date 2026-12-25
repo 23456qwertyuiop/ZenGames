@@ -75,8 +75,10 @@ final class GameService
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
         $rows = $stmt->fetchAll();
+        $onlineMap = class_exists('MultiplayerController') ? MultiplayerController::activeOnlineCounts() : [];
         foreach ($rows as &$r) {
             $r['cover_url'] = game_cover_url($r);
+            $r['online_count'] = $onlineMap[(int) $r['id']] ?? 0;
         }
         return $rows;
     }
@@ -184,6 +186,7 @@ final class GameService
             'is_official' => (bool) ((int) ($g['is_official'] ?? 0)),
             'play_count' => (int) ($g['play_count'] ?? 0),
             'like_count' => (int) ($g['like_count'] ?? 0),
+            'online_count' => (int) ($g['online_count'] ?? 0),
             'author_name' => (string) ($g['author_name'] ?? ''),
             'published_at' => (string) ($g['published_at'] ?? ''),
             'play_url' => site_url() . '/play/' . rawurlencode((string) $g['slug']),

@@ -280,6 +280,29 @@ export function buildZenAvatar3D(colors = {}) {
   return root;
 }
 
+function createNameplateSprite(name) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgba(20, 28, 36, 0.78)';
+  roundRect(ctx, 16, 12, 224, 40, 20);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const label = String(name || '玩家').slice(0, 12);
+  ctx.fillText(label, 128, 33);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const sp = new THREE.Sprite(mat);
+  sp.scale.set(2.4, 0.6, 1);
+  sp.position.set(0, 2.75, 0);
+  return sp;
+}
+
 // ============================================================================
 // 共享 3D 场景对象网格工厂（供游玩引擎与编辑器复用）
 // ============================================================================
@@ -447,6 +470,9 @@ export class ZenRuntime {
     this.destroyed = false;
     this.rafId = 0;
     this.lastTs = 0;
+    this.localAnim = 'idle';
+    this.remotePeers3D = new Map();
+    this.remotePeers2D = new Map();
 
     this.mode = (this.sceneData.mode === '2d' || config.engineMode === '2d') ? '2d' : '3d';
     this.cameraMode = (this.sceneData.camera && this.sceneData.camera.mode) || (this.mode === '2d' ? 'side_2d' : 'third_person');
@@ -918,6 +944,7 @@ export class ZenRuntime {
     // 4. 更新统一角色姿态与行走动画
     this.avatar3D.position.copy(this.playerPos);
     this.avatar3D.rotation.y = this.playerYaw;
+    this.localAnim = !this.grounded ? 'jump' : (moving ? 'walk' : 'idle');
     const parts = this.avatar3D.userData.parts;
     if (parts) {
       if (moving && this.grounded) {
@@ -939,6 +966,37 @@ export class ZenRuntime {
         parts.armRGroup.rotation.x *= 0.8;
       }
     }
+
+    // 4.5 平滑插值远端联机玩家角色
+    const lerpAlpha = Math.min(1, dt * 12);
+    this.remotePeers3D.forEach((peer) => {
+      peer.group.position.lerp(peer.targetPos, lerpAlpha);
+      let dYaw = peer.targetYaw - peer.group.rotation.y;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      peer.group.rotation.y += dYaw * lerpAlpha;
+      const pp = peer.group.userData.parts;
+      if (pp) {
+        if (peer.anim === 'walk') {
+          peer.walkPhase += dt * 10;
+          const sw = Math.sin(peer.walkPhase) * 0.65;
+          pp.legLGroup.rotation.x = sw;
+          pp.legRGroup.rotation.x = -sw;
+          pp.armLGroup.rotation.x = -sw * 0.8;
+          pp.armRGroup.rotation.x = sw * 0.8;
+        } else if (peer.anim === 'jump') {
+          pp.legLGroup.rotation.x = 0.35;
+          pp.legRGroup.rotation.x = -0.25;
+          pp.armLGroup.rotation.x = -0.6;
+          pp.armRGroup.rotation.x = -0.6;
+        } else {
+          pp.legLGroup.rotation.x *= 0.8;
+          pp.legRGroup.rotation.x *= 0.8;
+          pp.armLGroup.rotation.x *= 0.8;
+          pp.armRGroup.rotation.x *= 0.8;
+        }
+      }
+    });
 
     // 5. 更新镜头位置（支持第三人称、第一人称、俯视、固定机位）
     const camCfg = this.sceneData.camera || {};
@@ -1067,9 +1125,11 @@ export class ZenRuntime {
       p.vy += this.world2d.gravity * dt;
     }
 
-    if (Math.abs(p.vx) > 5 || (isTopDown && Math.abs(p.vy) > 5)) {
+    const isMoving2d = Math.abs(p.vx) > 5 || (isTopDown && Math.abs(p.vy) > 5);
+    if (isMoving2d) {
       p.walk += dt * 11;
     }
+    this.localAnim = (!isTopDown && !p.grounded) ? 'jump' : (isMoving2d ? 'walk' : 'idle');
 
     // X 轴移动与碰撞
     p.x += p.vx * dt;
@@ -1221,9 +1281,128 @@ export class ZenRuntime {
       }
     }
 
+    // 绘制远端联机玩家 2D 角色与名牌
+    const lerp2d = Math.min(1, dt * 12);
+    this.remotePeers2D.forEach((peer) => {
+      peer.x += (peer.tx - peer.x) * lerp2d;
+      peer.y += (peer.ty - peer.y) * lerp2d;
+      if (peer.anim === 'walk') peer.walk += dt * 11;
+      drawZenAvatar2D(ctx, peer, peer.avatar);
+      const label = String(peer.display_name || '玩家').slice(0, 10);
+      ctx.font = 'bold 11px sans-serif';
+      const tw = ctx.measureText(label).width + 12;
+      const bx = peer.x + peer.w * 0.5 - tw * 0.5;
+      const by = peer.y - 22;
+      ctx.fillStyle = 'rgba(20, 28, 36, 0.78)';
+      roundRect(ctx, bx, by, tw, 17, 8);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, peer.x + peer.w * 0.5, by + 12);
+    });
+
     // 绘制统一 2D ZenAvatar 角色
     drawZenAvatar2D(ctx, p, this.avatarColors2d);
     ctx.restore();
+  }
+
+  getLocalPlayerState() {
+    if (this.mode === '3d') {
+      return {
+        x: Number(this.playerPos.x.toFixed(2)),
+        y: Number(this.playerPos.y.toFixed(2)),
+        z: Number(this.playerPos.z.toFixed(2)),
+        yaw: Number(this.playerYaw.toFixed(3)),
+        anim: this.localAnim,
+        score: Math.round(this.score),
+      };
+    }
+    return {
+      x: Math.round(this.p2d.x),
+      y: Math.round(this.p2d.y),
+      z: 0,
+      yaw: this.p2d.facing,
+      anim: this.localAnim,
+      score: Math.round(this.score),
+    };
+  }
+
+  syncRemotePlayers(players, selfKey) {
+    const activeKeys = new Set();
+    const list = Array.isArray(players) ? players : [];
+
+    if (this.mode === '3d' && this.scene) {
+      list.forEach((p) => {
+        if (!p || p.player_key === selfKey) return;
+        activeKeys.add(p.player_key);
+        let peer = this.remotePeers3D.get(p.player_key);
+        if (!peer) {
+          const grp = buildZenAvatar3D(p.avatar || {});
+          const plate = createNameplateSprite(p.display_name);
+          grp.add(plate);
+          grp.position.set(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0);
+          grp.rotation.y = Number(p.yaw) || 0;
+          this.scene.add(grp);
+          peer = {
+            group: grp,
+            plate,
+            targetPos: new THREE.Vector3(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0),
+            targetYaw: Number(p.yaw) || 0,
+            anim: p.anim || 'idle',
+            walkPhase: 0,
+          };
+          this.remotePeers3D.set(p.player_key, peer);
+        } else {
+          peer.targetPos.set(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0);
+          peer.targetYaw = Number(p.yaw) || 0;
+          peer.anim = p.anim || 'idle';
+        }
+      });
+
+      this.remotePeers3D.forEach((peer, key) => {
+        if (!activeKeys.has(key)) {
+          this.scene.remove(peer.group);
+          if (peer.plate?.material?.map) peer.plate.material.map.dispose();
+          if (peer.plate?.material) peer.plate.material.dispose();
+          this.remotePeers3D.delete(key);
+        }
+      });
+    } else if (this.mode === '2d') {
+      list.forEach((p) => {
+        if (!p || p.player_key === selfKey) return;
+        activeKeys.add(p.player_key);
+        let peer = this.remotePeers2D.get(p.player_key);
+        if (!peer) {
+          peer = {
+            x: Number(p.x) || 0,
+            y: Number(p.y) || 0,
+            tx: Number(p.x) || 0,
+            ty: Number(p.y) || 0,
+            w: 34,
+            h: 48,
+            facing: Number(p.yaw) >= 0 ? 1 : -1,
+            walk: 0,
+            anim: p.anim || 'idle',
+            display_name: p.display_name || '玩家',
+            avatar: p.avatar || {},
+          };
+          this.remotePeers2D.set(p.player_key, peer);
+        } else {
+          peer.tx = Number(p.x) || 0;
+          peer.ty = Number(p.y) || 0;
+          peer.facing = Number(p.yaw) >= 0 ? 1 : -1;
+          peer.anim = p.anim || 'idle';
+        }
+      });
+
+      this.remotePeers2D.forEach((_, key) => {
+        if (!activeKeys.has(key)) this.remotePeers2D.delete(key);
+      });
+    }
+  }
+
+  clearRemotePlayers() {
+    this.syncRemotePlayers([], '');
   }
 
   _loop(ts) {
@@ -1324,5 +1503,189 @@ function drawZenAvatar2D(ctx, p, colors) {
     ctx.beginPath();
     ctx.ellipse(p.x + 17, p.y - 4, 10, 3, 0, 0, Math.PI * 2);
     ctx.stroke();
+  }
+}
+
+// ============================================================================
+// ZenNet 实时联机房间客户端（HTTP/2 高频同步 + 聊天 + 自动断线清理）
+// ============================================================================
+export class ZenMultiplayerClient {
+  constructor(runtime, config, callbacks = {}) {
+    this.runtime = runtime;
+    this.slug = config.slug || '';
+    this.csrf = config.csrf || '';
+    this.callbacks = callbacks;
+    this.room = null;
+    this.selfKey = '';
+    this.lastMsgId = 0;
+    this.timer = 0;
+    this.inFlight = false;
+    this.connected = false;
+
+    this._onUnload = () => this._beaconLeave();
+    window.addEventListener('pagehide', this._onUnload);
+  }
+
+  async listRooms() {
+    const res = await fetch(`/api/mp/${encodeURIComponent(this.slug)}/rooms`);
+    return res.json();
+  }
+
+  async join(opts = {}) {
+    this.stopLoop();
+    const st = this.runtime.getLocalPlayerState();
+    const res = await fetch(`/api/mp/${encodeURIComponent(this.slug)}/join`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': this.csrf,
+      },
+      body: JSON.stringify({
+        room_code: opts.roomCode || '',
+        create: !!opts.create,
+        is_private: !!opts.isPrivate,
+        x: st.x,
+        y: st.y,
+        z: st.z,
+        yaw: st.yaw,
+      }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      return data;
+    }
+    this.room = data.room;
+    this.selfKey = data.self_key || '';
+    this.lastMsgId = data.last_msg_id || 0;
+    this.connected = true;
+    this.runtime.syncRemotePlayers(data.players || [], this.selfKey);
+    if (this.callbacks.onJoined) this.callbacks.onJoined(data);
+    if (this.callbacks.onPlayers) this.callbacks.onPlayers(data.players || [], this.selfKey);
+    if (this.callbacks.onMessages) this.callbacks.onMessages(data.messages || [], true);
+    this.startLoop();
+    return data;
+  }
+
+  startLoop() {
+    this.stopLoop();
+    this.timer = window.setInterval(() => this._tick(), 140);
+  }
+
+  stopLoop() {
+    if (this.timer) {
+      window.clearInterval(this.timer);
+      this.timer = 0;
+    }
+  }
+
+  async _tick() {
+    if (!this.connected || !this.room || this.inFlight) return;
+    this.inFlight = true;
+    try {
+      const st = this.runtime.getLocalPlayerState();
+      const res = await fetch(`/api/mp/${encodeURIComponent(this.slug)}/sync`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': this.csrf,
+        },
+        body: JSON.stringify({
+          room_code: this.room.room_code,
+          since_msg_id: this.lastMsgId,
+          x: st.x,
+          y: st.y,
+          z: st.z,
+          yaw: st.yaw,
+          anim: st.anim,
+          score: st.score,
+        }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        if (res.status === 404) {
+          this.disconnectLocal();
+        }
+        return;
+      }
+      this.selfKey = data.self_key || this.selfKey;
+      if (data.last_msg_id && data.last_msg_id > this.lastMsgId) {
+        this.lastMsgId = data.last_msg_id;
+      }
+      this.runtime.syncRemotePlayers(data.players || [], this.selfKey);
+      if (this.callbacks.onPlayers) this.callbacks.onPlayers(data.players || [], this.selfKey);
+      if (Array.isArray(data.messages) && data.messages.length > 0 && this.callbacks.onMessages) {
+        this.callbacks.onMessages(data.messages, false);
+      }
+    } catch (_) {
+      // 短暂网络波动静默重试
+    } finally {
+      this.inFlight = false;
+    }
+  }
+
+  async sendChat(body) {
+    if (!this.connected || !this.room) return { ok: false, error: '未加入房间' };
+    const res = await fetch(`/api/mp/${encodeURIComponent(this.slug)}/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': this.csrf,
+      },
+      body: JSON.stringify({
+        room_code: this.room.room_code,
+        body,
+      }),
+    });
+    const data = await res.json();
+    if (data.ok && data.message) {
+      if (data.message.id > this.lastMsgId) this.lastMsgId = data.message.id;
+      if (this.callbacks.onMessages) this.callbacks.onMessages([data.message], false);
+    }
+    return data;
+  }
+
+  async leave() {
+    const wasConnected = this.connected;
+    this.disconnectLocal();
+    if (!wasConnected) return;
+    try {
+      await fetch(`/api/mp/${encodeURIComponent(this.slug)}/leave`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': this.csrf,
+        },
+        body: JSON.stringify({ _token: this.csrf }),
+      });
+    } catch (_) {}
+  }
+
+  disconnectLocal() {
+    this.stopLoop();
+    this.connected = false;
+    this.room = null;
+    this.lastMsgId = 0;
+    this.runtime.clearRemotePlayers();
+    if (this.callbacks.onLeft) this.callbacks.onLeft();
+  }
+
+  _beaconLeave() {
+    if (!this.connected || !this.slug) return;
+    try {
+      fetch(`/api/mp/${encodeURIComponent(this.slug)}/leave`, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': this.csrf,
+        },
+        body: JSON.stringify({ _token: this.csrf }),
+      });
+    } catch (_) {}
+  }
+
+  destroy() {
+    window.removeEventListener('pagehide', this._onUnload);
+    this.leave();
   }
 }

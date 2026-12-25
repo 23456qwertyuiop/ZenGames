@@ -22,6 +22,12 @@ $av = $user !== null ? $user['avatar'] : default_avatar();
         <?php endif; ?>
       </div>
       <div class="stage-controls">
+        <?php if (!empty($mpEnabled)): ?>
+          <button type="button" class="btn btn-tonal btn-sm" id="mp-toggle-btn" data-testid="mp-toggle-btn">
+            <span class="live-dot" id="mp-live-dot" hidden></span>
+            <span id="mp-toggle-label">联机</span>
+          </button>
+        <?php endif; ?>
         <?php if ($game['engine_mode'] === '3d'): ?>
           <button type="button" class="btn btn-tonal btn-sm" id="play-cam-btn" data-testid="cam-switch-btn" aria-label="切换视角">
             <?= zg_icon('camera', 16) ?><span id="play-cam-label">第三人称</span>
@@ -51,6 +57,12 @@ $av = $user !== null ? $user['avatar'] : default_avatar();
           <div class="hud-pill" data-testid="hud-coins-pill">收集 <strong id="hud-coins">0</strong></div>
           <div class="hud-pill" data-testid="hud-time-pill"><strong id="hud-time">0.0s</strong></div>
         </div>
+        <div class="hud-top-right">
+          <div class="hud-pill hud-mp-pill" id="hud-mp-pill" hidden>
+            <span class="live-dot"></span>
+            <span id="hud-mp-room">—</span>
+          </div>
+        </div>
       </div>
 
       <div class="game-dialog-overlay" id="game-dialog" hidden>
@@ -79,6 +91,50 @@ $av = $user !== null ? $user['avatar'] : default_avatar();
         </div>
       </div>
     </div>
+
+    <?php if (!empty($mpEnabled)): ?>
+    <div class="mp-panel" id="mp-panel" data-testid="mp-panel" hidden>
+      <div id="mp-lobby-view" class="mp-lobby-view">
+        <div class="mp-lobby-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="mp-quick-join-btn" data-testid="mp-quick-join">快速匹配</button>
+          <button type="button" class="btn btn-tonal btn-sm" id="mp-create-private-btn" data-testid="mp-create-private">创建私密房</button>
+          <form class="mp-code-form" id="mp-code-form">
+            <input type="text" id="mp-code-input" maxlength="8" placeholder="房间码" aria-label="房间码">
+            <button type="submit" class="btn btn-outline btn-sm">加入</button>
+          </form>
+          <button type="button" class="btn btn-tonal btn-sm" id="mp-refresh-rooms-btn">刷新</button>
+        </div>
+        <div class="mp-rooms-list" id="mp-rooms-list" data-testid="mp-rooms-list"></div>
+      </div>
+
+      <div id="mp-active-view" class="mp-active-view" hidden>
+        <div class="mp-active-head">
+          <div class="mp-room-meta">
+            <span class="live-dot"></span>
+            <strong id="mp-room-name">房间</strong>
+            <code id="mp-room-code">—</code>
+            <span id="mp-room-count" class="muted-inline">1/16</span>
+          </div>
+          <div class="mp-active-actions">
+            <button type="button" class="btn btn-tonal btn-xs" id="mp-copy-invite-btn" data-testid="mp-copy-invite">复制邀请链接</button>
+            <button type="button" class="btn btn-quiet-danger btn-xs" id="mp-leave-btn" data-testid="mp-leave">断开</button>
+          </div>
+        </div>
+        <div class="mp-active-grid">
+          <div class="mp-roster" id="mp-roster" data-testid="mp-roster"></div>
+          <?php if (!empty($mpChat)): ?>
+          <div class="mp-chat-box">
+            <div class="mp-chat-log" id="mp-chat-log" data-testid="mp-chat-log"></div>
+            <form class="mp-chat-form" id="mp-chat-form" data-testid="mp-chat-form">
+              <input type="text" id="mp-chat-input" maxlength="200" placeholder="房间消息" aria-label="房间聊天" autocomplete="off">
+              <button type="submit" class="btn btn-primary btn-xs">发送</button>
+            </form>
+          </div>
+          <?php endif; ?>
+        </div>
+      </div>
+    </div>
+    <?php endif; ?>
 
     <div class="play-meta-bar">
       <div class="play-stat-line">
