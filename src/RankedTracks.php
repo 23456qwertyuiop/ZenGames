@@ -598,8 +598,8 @@ final class RankedTracks
     {
         return [
             ['id' => 'main_floor', 'name' => '广场地板', 'type' => 'box', 'position' => [0, 0, 0], 'rotation' => [0, 0, 0], 'scale' => [50, 1.0, 50], 'color' => $floorColor, 'collider' => true],
-            ['id' => 'spawn_hiders', 'name' => '躲藏者广场', 'type' => 'spawn', 'position' => [0, 0.27, $hiderZ], 'rotation' => [0, 0, 0], 'scale' => [9.4, 0.48, 3.8], 'color' => '#ffffff', 'collider' => false],
-            ['id' => 'hunter_pad', 'name' => '猎人出发台', 'type' => 'box', 'position' => [0, 0.28, 21.0], 'rotation' => [0, 0, 0], 'scale' => [6.6, 0.48, 4.4], 'color' => $hunterPadColor, 'collider' => false],
+            ['id' => 'spawn_hiders', 'name' => '躲藏者广场', 'type' => 'spawn', 'position' => [0, 0.506, $hiderZ], 'rotation' => [0, 0, 0], 'scale' => [9.4, 0.012, 3.8], 'color' => '#ffffff', 'collider' => false],
+            ['id' => 'hunter_pad', 'name' => '猎人出发台', 'type' => 'box', 'position' => [0, 0.506, 21.0], 'rotation' => [0, 0, 0], 'scale' => [6.6, 0.014, 4.4], 'color' => $hunterPadColor, 'collider' => false],
             // 封闭外墙 + 顶部压顶线脚
             ['id' => 'wall_n', 'name' => '北围墙', 'type' => 'box', 'position' => [0, 2.7, -25.2], 'rotation' => [0, 0, 0], 'scale' => [51.4, 4.6, 1.2], 'color' => $wallColor, 'collider' => true],
             ['id' => 'wall_s', 'name' => '南围墙', 'type' => 'box', 'position' => [0, 2.7, 25.2], 'rotation' => [0, 0, 0], 'scale' => [51.4, 4.6, 1.2], 'color' => $wallColor, 'collider' => true],
@@ -659,9 +659,9 @@ final class RankedTracks
 
         // 十字马卡龙糖霜步道贴花（零碰撞，增强街区辨识度）
         $decorAndArch = [
-            ['id' => 'ct_road_ns', 'name' => '糖果大道', 'type' => 'box', 'position' => [0, 0.51, 0], 'rotation' => [0, 0, 0], 'scale' => [5.6, 0.04, 46], 'color' => '#ffe0ec', 'collider' => false],
-            ['id' => 'ct_road_ew', 'name' => '烘焙横街', 'type' => 'box', 'position' => [0, 0.51, 1.5], 'rotation' => [0, 0, 0], 'scale' => [46, 0.04, 5.2], 'color' => '#ffe0ec', 'collider' => false],
-            ['id' => 'ct_plaza_ring', 'name' => '中心圆环砖', 'type' => 'cylinder', 'position' => [0, 0.51, -4.5], 'rotation' => [0, 0, 0], 'scale' => [11.0, 0.05, 11.0], 'color' => '#fff0c2', 'collider' => false],
+            ['id' => 'ct_road_ns', 'name' => '糖果大道', 'type' => 'box', 'position' => [0, 0.522, 0], 'rotation' => [0, 0, 0], 'scale' => [5.6, 0.014, 46], 'color' => '#ffe0ec', 'collider' => false],
+            ['id' => 'ct_road_ew', 'name' => '烘焙横街', 'type' => 'box', 'position' => [0, 0.514, 1.5], 'rotation' => [0, 0, 0], 'scale' => [46, 0.014, 5.2], 'color' => '#ffe0ec', 'collider' => false],
+            ['id' => 'ct_plaza_ring', 'name' => '中心圆环砖', 'type' => 'cylinder', 'position' => [0, 0.532, -4.5], 'rotation' => [0, 0, 0], 'scale' => [11.0, 0.014, 11.0], 'color' => '#fff0c2', 'collider' => false],
 
             // 1. 中央三层草莓蛋糕钟塔喷泉 (0, -4.5)
             ['id' => 'ct_pool', 'name' => '奶油水池', 'type' => 'cylinder', 'position' => [0, 0.95, -4.5], 'rotation' => [0, 0, 0], 'scale' => [6.4, 0.9, 6.4], 'color' => '#7fd3f7', 'collider' => true],
@@ -764,10 +764,10 @@ final class RankedTracks
 
         $decorAndArch = [
             // 荧光导航地板条（零碰撞）
-            ['id' => 'sb_strip_1', 'name' => '主航道光带', 'type' => 'box', 'position' => [0, 0.51, 2.0], 'rotation' => [0, 0, 0], 'scale' => [3.2, 0.04, 42], 'color' => '#38bdf8', 'collider' => false],
-            ['id' => 'sb_strip_2', 'name' => '东西光带', 'type' => 'box', 'position' => [0, 0.51, 5.5], 'rotation' => [0, 0, 0], 'scale' => [44, 0.04, 2.4], 'color' => '#38bdf8', 'collider' => false],
-            ['id' => 'sb_pad_ring', 'name' => '东南停机坪标线', 'type' => 'cylinder', 'position' => [16.0, 0.51, 17.5], 'rotation' => [0, 0, 0], 'scale' => [8.2, 0.05, 8.2], 'color' => '#0ea5e9', 'collider' => false],
-            ['id' => 'sb_bio_floor', 'name' => '西南温室地台', 'type' => 'box', 'position' => [-16.0, 0.51, 17.5], 'rotation' => [0, 0, 0], 'scale' => [11.0, 0.05, 9.0], 'color' => '#14532d', 'collider' => false],
+            ['id' => 'sb_strip_1', 'name' => '主航道光带', 'type' => 'box', 'position' => [0, 0.526, 2.0], 'rotation' => [0, 0, 0], 'scale' => [3.2, 0.014, 42], 'color' => '#38bdf8', 'collider' => false],
+            ['id' => 'sb_strip_2', 'name' => '东西光带', 'type' => 'box', 'position' => [0, 0.518, 5.5], 'rotation' => [0, 0, 0], 'scale' => [44, 0.014, 2.4], 'color' => '#38bdf8', 'collider' => false],
+            ['id' => 'sb_pad_ring', 'name' => '东南停机坪标线', 'type' => 'cylinder', 'position' => [16.0, 0.516, 17.5], 'rotation' => [0, 0, 0], 'scale' => [8.2, 0.016, 8.2], 'color' => '#0ea5e9', 'collider' => false],
+            ['id' => 'sb_bio_floor', 'name' => '西南温室地台', 'type' => 'box', 'position' => [-16.0, 0.516, 17.5], 'rotation' => [0, 0, 0], 'scale' => [11.0, 0.016, 9.0], 'color' => '#14532d', 'collider' => false],
 
             // 1. 中央等离子反应堆核心塔 + 悬空全息能量环
             ['id' => 'sb_core_base', 'name' => '反应堆底座', 'type' => 'cylinder', 'position' => [0, 1.35, -4.0], 'rotation' => [0, 0, 0], 'scale' => [5.0, 1.7, 5.0], 'color' => '#334155', 'collider' => true],
@@ -860,9 +860,9 @@ final class RankedTracks
 
         $decorAndArch = [
             // 石板园径与东侧萤火浅溪（零碰撞，可自由涉水奔跑）
-            ['id' => 'mg_path_ns', 'name' => '碎石花径', 'type' => 'box', 'position' => [0, 0.51, 2.0], 'rotation' => [0, 0, 0], 'scale' => [4.8, 0.04, 44], 'color' => '#efe5d0', 'collider' => false],
-            ['id' => 'mg_stream', 'name' => '精灵浅溪', 'type' => 'box', 'position' => [15.5, 0.51, 0.5], 'rotation' => [0, 0, 0], 'scale' => [5.2, 0.05, 24.0], 'color' => '#7dd3fc', 'collider' => false],
-            ['id' => 'mg_bridge', 'name' => '白石拱桥面', 'type' => 'box', 'position' => [15.5, 0.56, 3.5], 'rotation' => [0, 0, 0], 'scale' => [6.8, 0.14, 3.4], 'color' => '#f5efe2', 'collider' => false],
+            ['id' => 'mg_path_ns', 'name' => '碎石花径', 'type' => 'box', 'position' => [0, 0.516, 2.0], 'rotation' => [0, 0, 0], 'scale' => [4.8, 0.014, 44], 'color' => '#efe5d0', 'collider' => false],
+            ['id' => 'mg_stream', 'name' => '精灵浅溪', 'type' => 'box', 'position' => [15.5, 0.524, 0.5], 'rotation' => [0, 0, 0], 'scale' => [5.2, 0.014, 24.0], 'color' => '#7dd3fc', 'collider' => false],
+            ['id' => 'mg_bridge', 'name' => '白石拱桥面', 'type' => 'box', 'position' => [15.5, 0.58, 3.5], 'rotation' => [0, 0, 0], 'scale' => [6.8, 0.12, 3.4], 'color' => '#f5efe2', 'collider' => false],
 
             // 1. 中央·千年荧光古树与环树二层木屋露台 (y = 3.02)
             ['id' => 'mg_trunk', 'name' => '世界古树干', 'type' => 'cylinder', 'position' => [0, 3.2, -3.5], 'rotation' => [0, 0, 0], 'scale' => [3.2, 5.4, 3.2], 'color' => '#7a5230', 'collider' => true],

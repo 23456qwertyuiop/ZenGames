@@ -1,4 +1,4 @@
-import { THREE, createSceneObject3D, ZenRuntime } from './engine.js';
+import { THREE, createSceneObject3D, ZenRuntime } from './engine.js?v=10';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
 import { TransformControls } from './vendor/three/TransformControls.js';
 

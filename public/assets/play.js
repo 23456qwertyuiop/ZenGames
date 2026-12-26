@@ -1,4 +1,4 @@
-import { ZenRuntime, ZenMultiplayerClient } from './engine.js';
+import { ZenRuntime, ZenMultiplayerClient } from './engine.js?v=10';
 
 const cfgEl = document.getElementById('zg-play-config');
 const host = document.getElementById('play-canvas-host');

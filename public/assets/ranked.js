@@ -1,4 +1,4 @@
-import { ZenRuntime, ZenAvatarShowcase3D } from './engine.js';
+import { ZenRuntime, ZenAvatarShowcase3D } from './engine.js?v=10';
 
 const bootEl = document.getElementById('zg-ranked-bootstrap');
 if (bootEl) {
@@ -596,10 +596,14 @@ if (bootEl) {
       enterFs();
     }
 
-    applyState(res.state);
-    if (isPrivateParty) refreshFriends();
     if (syncTimer) window.clearInterval(syncTimer);
     syncTimer = window.setInterval(syncTick, 75);
+    try {
+      applyState(res.state);
+    } catch (err) {
+      window.ZenGamesUI?.toast('渲染同步异常：' + (err?.message || err), true);
+    }
+    if (isPrivateParty) refreshFriends();
     return true;
   }
 
