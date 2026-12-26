@@ -1,4 +1,4 @@
-import { ZenRuntime, ZenMultiplayerClient } from './engine.js?v=10';
+import { ZenRuntime, ZenMultiplayerClient, bindFloatingJoystick } from './engine.js?v=11';
 
 const cfgEl = document.getElementById('zg-play-config');
 const host = document.getElementById('play-canvas-host');
@@ -205,65 +205,10 @@ if (cfgEl && host) {
       });
     }
 
-    if (joyBase && joyKnob) {
-      let joyPtrId = null;
-
-      const updateJoy = (clientX, clientY) => {
-        const rect = joyBase.getBoundingClientRect();
-        const maxRadius = Math.max(28, rect.width * 0.34);
-        const cx = rect.left + rect.width * 0.5;
-        const cy = rect.top + rect.height * 0.5;
-        let dx = clientX - cx;
-        let dy = clientY - cy;
-        const dist = Math.hypot(dx, dy);
-        if (dist > maxRadius) {
-          dx = (dx / dist) * maxRadius;
-          dy = (dy / dist) * maxRadius;
-        }
-        joyKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-        const deadzone = 0.14;
-        const nx = dx / maxRadius;
-        const ny = dy / maxRadius;
-        const mag = Math.hypot(nx, ny);
-        if (mag < deadzone) {
-          runtime.setJoystick(0, 0);
-        } else {
-          runtime.setJoystick(nx, ny);
-        }
-      };
-
-      const resetJoy = () => {
-        joyPtrId = null;
-        joyBase.classList.remove('is-active');
-        joyKnob.style.transform = 'translate(0px, 0px)';
-        runtime.setJoystick(0, 0);
-      };
-
-      joyBase.addEventListener('pointerdown', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        joyPtrId = ev.pointerId;
-        joyBase.setPointerCapture?.(ev.pointerId);
-        joyBase.classList.add('is-active');
-        updateJoy(ev.clientX, ev.clientY);
-      });
-
-      joyBase.addEventListener('pointermove', (ev) => {
-        if (ev.pointerId !== joyPtrId) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        updateJoy(ev.clientX, ev.clientY);
-      });
-
-      const endJoy = (ev) => {
-        if (ev.pointerId !== joyPtrId) return;
-        ev.preventDefault();
-        resetJoy();
-      };
-      joyBase.addEventListener('pointerup', endJoy);
-      joyBase.addEventListener('pointercancel', endJoy);
-      joyBase.addEventListener('lostpointercapture', resetJoy);
-    }
+    const joyZone = touchRoot.querySelector('.touch-pad-left');
+    bindFloatingJoystick(joyZone, joyBase, joyKnob, (vx, vy) => {
+      runtime.setJoystick(vx, vy);
+    });
 
     touchRoot.querySelectorAll('[data-key]').forEach((btn) => {
       const k = btn.getAttribute('data-key');

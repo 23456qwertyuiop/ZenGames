@@ -198,8 +198,8 @@ final class RankedController
             'rankedBootstrap' => $bootstrap,
             'nav' => 'ranked',
             'extraScripts' => [
-                ['src' => '/assets/engine.js?v=10', 'type' => 'module'],
-                ['src' => '/assets/ranked.js?v=10', 'type' => 'module'],
+                ['src' => '/assets/engine.js?v=11', 'type' => 'module'],
+                ['src' => '/assets/ranked.js?v=11', 'type' => 'module'],
             ],
         ]);
     }

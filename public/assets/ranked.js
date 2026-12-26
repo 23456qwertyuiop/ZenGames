@@ -1,4 +1,4 @@
-import { ZenRuntime, ZenAvatarShowcase3D } from './engine.js?v=10';
+import { ZenRuntime, ZenAvatarShowcase3D, bindFloatingJoystick } from './engine.js?v=11';
 
 const bootEl = document.getElementById('zg-ranked-bootstrap');
 if (bootEl) {
@@ -1057,43 +1057,12 @@ if (bootEl) {
     document.getElementById('rk-touch-btn')?.addEventListener('click', () => {
       if (!caughtLocal) touchRoot.hidden = !touchRoot.hidden;
     });
+    const joyZone = touchRoot.querySelector('.touch-pad-left');
     const joyBase = document.getElementById('rk-joy-base');
     const joyKnob = document.getElementById('rk-joy-knob');
-    if (joyBase && joyKnob) {
-      let ptrId = null;
-      const moveJoy = (cx, cy) => {
-        const rect = joyBase.getBoundingClientRect();
-        const maxR = Math.max(28, rect.width * 0.34);
-        let dx = cx - (rect.left + rect.width * 0.5);
-        let dy = cy - (rect.top + rect.height * 0.5);
-        const dist = Math.hypot(dx, dy);
-        if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
-        joyKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
-        const nx = dx / maxR;
-        const ny = dy / maxR;
-        runtime?.setJoystick(Math.hypot(nx, ny) < 0.14 ? 0 : nx, Math.hypot(nx, ny) < 0.14 ? 0 : ny);
-      };
-      const resetJoy = () => {
-        ptrId = null;
-        joyBase.classList.remove('is-active');
-        joyKnob.style.transform = 'translate(0px, 0px)';
-        runtime?.setJoystick(0, 0);
-      };
-      joyBase.addEventListener('pointerdown', (e) => {
-        e.preventDefault(); e.stopPropagation();
-        ptrId = e.pointerId;
-        joyBase.setPointerCapture?.(e.pointerId);
-        joyBase.classList.add('is-active');
-        moveJoy(e.clientX, e.clientY);
-      });
-      joyBase.addEventListener('pointermove', (e) => {
-        if (e.pointerId !== ptrId) return;
-        e.preventDefault(); e.stopPropagation();
-        moveJoy(e.clientX, e.clientY);
-      });
-      joyBase.addEventListener('pointerup', (e) => { if (e.pointerId === ptrId) resetJoy(); });
-      joyBase.addEventListener('pointercancel', (e) => { if (e.pointerId === ptrId) resetJoy(); });
-    }
+    bindFloatingJoystick(joyZone, joyBase, joyKnob, (vx, vy) => {
+      runtime?.setJoystick(vx, vy);
+    });
     touchRoot.querySelectorAll('[data-key]').forEach((btn) => {
       const k = btn.getAttribute('data-key');
       btn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); btn.classList.add('is-pressed'); runtime?.setVirtualKey(k, true); });

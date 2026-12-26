@@ -1295,8 +1295,8 @@ export class ZenRuntime {
       const dx = e.clientX - this.lastPtr.x;
       const dy = e.clientY - this.lastPtr.y;
       this.lastPtr = { x: e.clientX, y: e.clientY };
-      this.camYaw -= dx * 0.0065;
-      this.camPitch = Math.max(-0.22, Math.min(1.25, this.camPitch + dy * 0.005));
+      this.camYaw -= dx * 0.0078;
+      this.camPitch = Math.max(-0.22, Math.min(1.25, this.camPitch + dy * 0.0052));
     };
 
     this._onPtrUp = (e) => {
@@ -2252,6 +2252,107 @@ export class ZenRuntime {
     }
     this.container.innerHTML = '';
   }
+}
+
+// ============================================================================
+// 移动端左半屏全区浮动虚拟摇杆绑定器（落指即居中 + 随指微跟随 + 0 误触）
+// ============================================================================
+export function bindFloatingJoystick(zoneEl, joyBase, joyKnob, onVector) {
+  if (!zoneEl || !joyBase || !joyKnob) return;
+  let ptrId = null;
+  let anchorX = 0;
+  let anchorY = 0;
+
+  const placeBase = (zoneRect, cx, cy, half) => {
+    joyBase.style.left = `${(cx - half).toFixed(1)}px`;
+    joyBase.style.top = `${(cy - half).toFixed(1)}px`;
+    joyBase.style.bottom = 'auto';
+    anchorX = zoneRect.left + cx;
+    anchorY = zoneRect.top + cy;
+  };
+
+  const updateFromPointer = (clientX, clientY) => {
+    const zoneRect = zoneEl.getBoundingClientRect();
+    const baseW = joyBase.offsetWidth || 104;
+    const half = baseW * 0.5;
+    const maxR = Math.max(30, baseW * 0.38);
+
+    let dx = clientX - anchorX;
+    let dy = clientY - anchorY;
+    let dist = Math.hypot(dx, dy);
+
+    // 随指微跟随：滑动大幅超出外圈时，摇杆底座平滑跟手移动，急停反跑零延迟
+    const followLimit = maxR * 1.42;
+    if (dist > followLimit) {
+      const pull = dist - followLimit;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const nextCx = Math.max(half + 6, Math.min(zoneRect.width - half - 6, (anchorX + nx * pull) - zoneRect.left));
+      const nextCy = Math.max(half + 6, Math.min(zoneRect.height - half - 6, (anchorY + ny * pull) - zoneRect.top));
+      placeBase(zoneRect, nextCx, nextCy, half);
+      dx = clientX - anchorX;
+      dy = clientY - anchorY;
+      dist = Math.hypot(dx, dy);
+    }
+
+    const clamped = Math.min(dist, maxR);
+    const kx = dist > 0.001 ? (dx / dist) * clamped : 0;
+    const ky = dist > 0.001 ? (dy / dist) * clamped : 0;
+    joyKnob.style.transform = `translate(${kx.toFixed(1)}px, ${ky.toFixed(1)}px)`;
+
+    const vx = kx / maxR;
+    const vy = ky / maxR;
+    if (Math.hypot(vx, vy) < 0.1) {
+      onVector(0, 0);
+    } else {
+      onVector(vx, vy);
+    }
+  };
+
+  const resetJoy = () => {
+    ptrId = null;
+    joyBase.classList.remove('is-active');
+    joyBase.style.left = '';
+    joyBase.style.top = '';
+    joyBase.style.bottom = '';
+    joyKnob.style.transform = 'translate(0px, 0px)';
+    onVector(0, 0);
+  };
+
+  zoneEl.addEventListener('pointerdown', (e) => {
+    if (ptrId !== null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ptrId = e.pointerId;
+    zoneEl.setPointerCapture?.(e.pointerId);
+
+    const zoneRect = zoneEl.getBoundingClientRect();
+    const baseW = joyBase.offsetWidth || 104;
+    const half = baseW * 0.5;
+    const cx = Math.max(half + 6, Math.min(zoneRect.width - half - 6, e.clientX - zoneRect.left));
+    const cy = Math.max(half + 6, Math.min(zoneRect.height - half - 6, e.clientY - zoneRect.top));
+    placeBase(zoneRect, cx, cy, half);
+    joyBase.classList.add('is-active');
+    updateFromPointer(e.clientX, e.clientY);
+  });
+
+  zoneEl.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== ptrId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    updateFromPointer(e.clientX, e.clientY);
+  });
+
+  const endJoy = (e) => {
+    if (e.pointerId !== ptrId) return;
+    e.preventDefault();
+    resetJoy();
+  };
+  zoneEl.addEventListener('pointerup', endJoy);
+  zoneEl.addEventListener('pointercancel', endJoy);
+  zoneEl.addEventListener('lostpointercapture', () => {
+    if (ptrId !== null) resetJoy();
+  });
 }
 
 function aabb2d(a, b) {
