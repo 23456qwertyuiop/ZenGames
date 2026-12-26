@@ -78,6 +78,8 @@ class GameItem {
     required this.authorName,
     required this.playCount,
     required this.likeCount,
+    required this.ratingAvg,
+    required this.ratingCount,
     required this.onlineCount,
     required this.isFeatured,
     required this.isOfficial,
@@ -95,6 +97,8 @@ class GameItem {
   final String authorName;
   final int playCount;
   final int likeCount;
+  final double ratingAvg;
+  final int ratingCount;
   final int onlineCount;
   final bool isFeatured;
   final bool isOfficial;
@@ -113,6 +117,8 @@ class GameItem {
       authorName: (j['author_name'] ?? '').toString(),
       playCount: (j['play_count'] as num?)?.toInt() ?? 0,
       likeCount: (j['like_count'] as num?)?.toInt() ?? 0,
+      ratingAvg: (j['rating_avg'] as num?)?.toDouble() ?? 0.0,
+      ratingCount: (j['rating_count'] as num?)?.toInt() ?? 0,
       onlineCount: (j['online_count'] as num?)?.toInt() ?? 0,
       isFeatured: j['is_featured'] == true,
       isOfficial: j['is_official'] == true,
@@ -559,12 +565,12 @@ class _StorefrontPageState extends State<StorefrontPage> {
                               setState(() => _sort = 'hot');
                               _fetchGames();
                             }),
-                            _filterChip('最新', _sort == 'newest', () {
-                              setState(() => _sort = 'newest');
+                            _filterChip('评分', _sort == 'rating', () {
+                              setState(() => _sort = 'rating');
                               _fetchGames();
                             }),
-                            _filterChip('精选', _sort == 'featured', () {
-                              setState(() => _sort = 'featured');
+                            _filterChip('最新', _sort == 'newest', () {
+                              setState(() => _sort = 'newest');
                               _fetchGames();
                             }),
                             const SizedBox(width: 6),
@@ -624,7 +630,7 @@ class _StorefrontPageState extends State<StorefrontPage> {
                 )
               else if (_games.isEmpty)
                 const SliverFillRemaining(
-                  child: Center(child: Text('暂无匹配作品')),
+                  child: Center(child: Text('暂无自制作品')),
                 )
               else
                 SliverPadding(
@@ -780,6 +786,18 @@ class _GameTileCard extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (game.ratingCount > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 5),
+                            child: Text(
+                              '★ ${game.ratingAvg.toStringAsFixed(1)}',
+                              style: TextStyle(
+                                fontSize: compact ? 10 : 11,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFFB46900),
+                              ),
+                            ),
+                          ),
                         if (game.onlineCount > 0)
                           Padding(
                             padding: const EdgeInsets.only(right: 5),

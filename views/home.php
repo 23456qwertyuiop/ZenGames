@@ -42,7 +42,7 @@ $buildQuery = static function (array $override) use ($q, $category, $mode, $sort
 
   <div class="filter-rail" aria-label="筛选">
     <div class="seg-group" role="group" aria-label="排序">
-      <?php foreach (['hot' => '热门', 'newest' => '最新', 'featured' => '精选', 'likes' => '点赞'] as $k => $label): ?>
+      <?php foreach (['hot' => '热门', 'rating' => '评分', 'newest' => '最新', 'likes' => '点赞'] as $k => $label): ?>
         <a class="seg-btn<?= $sort === $k ? ' is-active' : '' ?>" href="<?= e($buildQuery(['sort' => $k])) ?>"><?= e($label) ?></a>
       <?php endforeach; ?>
     </div>
@@ -65,9 +65,11 @@ $buildQuery = static function (array $override) use ($q, $category, $mode, $sort
 <section class="section-block" data-testid="game-grid-section">
   <?php if ($games === []): ?>
     <div class="empty-card">
-      <div class="empty-title">暂无匹配作品</div>
+      <div class="empty-title"><?= ($q !== '' || $category !== 'all' || $mode !== 'all') ? '暂无匹配作品' : '暂无自制作品' ?></div>
       <div class="empty-actions">
-        <a class="btn btn-tonal btn-sm" href="/arcade">全部作品</a>
+        <?php if ($q !== '' || $category !== 'all' || $mode !== 'all'): ?>
+          <a class="btn btn-tonal btn-sm" href="/arcade">全部作品</a>
+        <?php endif; ?>
         <a class="btn btn-primary btn-sm" href="/studio">创建游戏</a>
       </div>
     </div>
@@ -92,6 +94,9 @@ $buildQuery = static function (array $override) use ($q, $category, $mode, $sort
               <span class="game-metrics">
                 <?php if ((int) ($g['online_count'] ?? 0) > 0): ?>
                   <span class="metric-online"><span class="live-dot"></span><?= (int) $g['online_count'] ?></span>
+                <?php endif; ?>
+                <?php if ((int) ($g['rating_count'] ?? 0) > 0): ?>
+                  <span class="metric-rating"><?= zg_icon('star_filled', 13) ?><?= e(number_format((float) $g['rating_avg'], 1)) ?></span>
                 <?php endif; ?>
                 <span><?= zg_icon('play', 13) ?><?= (int) $g['play_count'] ?></span>
                 <span><?= zg_icon('heart', 13) ?><?= (int) $g['like_count'] ?></span>

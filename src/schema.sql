@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS games (
     db_quota_kb INTEGER NOT NULL DEFAULT 2048,
     play_count INTEGER NOT NULL DEFAULT 0,
     like_count INTEGER NOT NULL DEFAULT 0,
+    rating_avg REAL NOT NULL DEFAULT 0,
+    rating_count INTEGER NOT NULL DEFAULT 0,
     version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -70,6 +72,17 @@ CREATE TABLE IF NOT EXISTS game_likes (
     created_at TEXT NOT NULL,
     PRIMARY KEY (game_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS game_ratings (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    stars INTEGER NOT NULL CHECK (stars >= 1 AND stars <= 5),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (game_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_game_ratings_game_time ON game_ratings(game_id, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS game_comments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

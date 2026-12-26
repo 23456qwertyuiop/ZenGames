@@ -994,7 +994,7 @@ if (bootEl && canvasHost) {
   document.getElementById('st-play-cam-btn')?.addEventListener('click', () => playRuntime?.cycleCameraMode());
   document.getElementById('st-game-dialog-close')?.addEventListener('click', () => { if (stDialog) stDialog.hidden = true; });
 
-  // -------------------- 保存 / 截封面 / 导入ZIP / 提交审核 --------------------
+  // -------------------- 保存 / 截封面 / 导入ZIP / 直接上架 --------------------
   async function saveProject(coverDataUrl = null) {
     const payload = {
       title: document.getElementById('st-title')?.value.trim() || boot.title,
@@ -1049,14 +1049,13 @@ if (bootEl && canvasHost) {
   document.getElementById('st-submit-btn')?.addEventListener('click', async () => {
     const ok = await saveProject();
     if (!ok) return;
-    if (!window.confirm('确认提交当前版本给管理员审核上架吗？审核通过后将在首页公开展示。')) return;
-    const res = await fetch(`/api/studio/games/${boot.gameId}/submit`, {
+    const res = await fetch(`/api/studio/games/${boot.gameId}/publish`, {
       method: 'POST',
       headers: { 'X-CSRF-Token': csrf },
     });
     const data = await res.json();
     if (!data.ok) {
-      window.ZenGamesUI?.toast(data.error || '提交审核失败', true);
+      window.ZenGamesUI?.toast(data.error || '上架失败', true);
       return;
     }
     const badge = document.getElementById('st-status-badge');
@@ -1064,8 +1063,10 @@ if (bootEl && canvasHost) {
       badge.className = 'badge badge-status-' + data.status;
       badge.textContent = data.status_label;
     }
-    window.ZenGamesUI?.toast('已提交管理员审核，通过后将站内通知你');
-    log('已提交审核队列，等待管理员批准');
+    const lbl = document.getElementById('st-submit-label');
+    if (lbl) lbl.textContent = '更新上架';
+    window.ZenGamesUI?.toast(data.updated_only ? '已更新线上版本' : '已发布上架到自制图');
+    log(data.updated_only ? '已同步线上版本' : '已直接发布上架：' + (data.play_url || ''));
   });
 
   document.getElementById('st-import-zip-input')?.addEventListener('change', async (e) => {

@@ -51,7 +51,7 @@ $is3d = ($game['engine_mode'] === '3d');
         <input type="file" id="st-import-zip-input" accept=".zip" hidden>
       </label>
       <button type="button" class="btn btn-primary btn-sm" id="st-submit-btn" data-testid="studio-submit-btn">
-        <?= zg_icon('send', 15) ?><span>提交审核</span>
+        <?= zg_icon('send', 15) ?><span id="st-submit-label"><?= $game['status'] === 'published' ? '更新上架' : '发布上架' ?></span>
       </button>
     </div>
   </div>

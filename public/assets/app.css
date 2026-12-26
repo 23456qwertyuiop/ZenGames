@@ -3641,6 +3641,71 @@ input[type="color"] {
   }
 }
 
+/* 1-5 星评分条与评分指标（纯色 M3E Tonal） */
+.metric-rating,
+.rating-val {
+  color: #b46900;
+  font-weight: 700;
+}
+
+.rating-low {
+  color: var(--md-error);
+  font-weight: 700;
+}
+
+.rate-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 8px;
+  min-height: 36px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-surface-container);
+}
+
+.rate-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.rate-star-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-shape-full);
+  background: transparent;
+  color: var(--md-outline);
+  cursor: pointer;
+  transition: transform 100ms var(--ease), color 120ms var(--ease), background-color 120ms var(--ease);
+}
+
+.rate-star-btn:hover {
+  background: var(--md-surface-highest);
+  transform: scale(1.08);
+}
+
+.rate-star-btn.is-filled,
+.rate-star-btn.is-hover {
+  color: #d98200;
+}
+
+.rate-star-btn.is-filled svg path,
+.rate-star-btn.is-hover svg path {
+  fill: currentColor;
+}
+
+.rate-score {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--md-on-surface);
+  white-space: nowrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

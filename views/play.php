@@ -4,6 +4,7 @@ declare(strict_types=1);
 /** @var array $leaderboard */
 /** @var array $comments */
 /** @var bool $liked */
+/** @var array $rating */
 /** @var bool $canManage */
 /** @var bool $isPreview */
 /** @var array $runtimeConfig */
@@ -141,8 +142,29 @@ $av = $user !== null ? $user['avatar'] : default_avatar();
         <span><?= e(ZG_CATEGORIES[$game['category']] ?? $game['category']) ?></span>
         <span class="sep">·</span>
         <span>游玩 <strong id="play-count-val"><?= (int) $game['play_count'] ?></strong></span>
+        <span class="sep" id="play-wk-sep"<?= (int) ($rating['weekly_rating_count'] ?? 0) > 0 ? '' : ' hidden' ?>>·</span>
+        <span id="play-wk-stat"<?= (int) ($rating['weekly_rating_count'] ?? 0) > 0 ? '' : ' hidden' ?>>近7天 <strong id="play-wk-val" class="<?= ((int) ($rating['weekly_rating_count'] ?? 0) > 0 && (float) ($rating['weekly_rating_avg'] ?? 0) < 2.0) ? 'rating-low' : 'rating-val' ?>"><?= e(number_format((float) ($rating['weekly_rating_avg'] ?? 0), 1)) ?>★</strong></span>
       </div>
       <div class="play-action-btns">
+        <?php if ($game['status'] === 'published'): ?>
+          <div class="rate-box" id="play-rate-box"
+               data-slug="<?= e($game['slug']) ?>"
+               data-user-stars="<?= (int) ($rating['user_stars'] ?? 0) ?>"
+               data-avg="<?= e((string) ($rating['rating_avg'] ?? 0)) ?>"
+               data-count="<?= (int) ($rating['rating_count'] ?? 0) ?>"
+               data-testid="rate-box">
+            <div class="rate-stars" role="group" aria-label="给游戏打分">
+              <?php for ($s = 1; $s <= 5; $s++): ?>
+                <button type="button"
+                        class="rate-star-btn<?= $s <= (int) ($rating['user_stars'] ?? 0) ? ' is-filled' : '' ?>"
+                        data-rate-star="<?= $s ?>"
+                        data-testid="rate-star-<?= $s ?>"
+                        aria-label="<?= $s ?> 星"><?= zg_icon('star', 16) ?></button>
+              <?php endfor; ?>
+            </div>
+            <span class="rate-score" id="play-rate-summary" data-testid="rate-summary"><?= (int) ($rating['rating_count'] ?? 0) > 0 ? (e(number_format((float) $rating['rating_avg'], 1)) . ' (' . (int) $rating['rating_count'] . ')') : '未评分' ?></span>
+          </div>
+        <?php endif; ?>
         <button type="button" class="btn <?= $liked ? 'btn-primary' : 'btn-tonal' ?> btn-sm" id="play-like-btn" data-slug="<?= e($game['slug']) ?>" data-testid="like-btn">
           <?= zg_icon('heart', 16) ?><span id="play-like-count"><?= (int) $game['like_count'] ?></span>
         </button>

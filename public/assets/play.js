@@ -238,6 +238,82 @@ if (cfgEl && host) {
     }
   }
 
+  // 1-5 星评分
+  const rateBox = document.getElementById('play-rate-box');
+  const rateSummary = document.getElementById('play-rate-summary');
+  const wkSep = document.getElementById('play-wk-sep');
+  const wkStat = document.getElementById('play-wk-stat');
+  const wkVal = document.getElementById('play-wk-val');
+  if (rateBox) {
+    const starBtns = Array.from(rateBox.querySelectorAll('[data-rate-star]'));
+    let userStars = Number(rateBox.getAttribute('data-user-stars') || 0);
+    let hoverStars = 0;
+
+    function paintStars() {
+      const active = hoverStars > 0 ? hoverStars : userStars;
+      starBtns.forEach((btn) => {
+        const val = Number(btn.getAttribute('data-rate-star') || 0);
+        btn.classList.toggle('is-filled', val <= active);
+        btn.classList.toggle('is-hover', hoverStars > 0 && val <= hoverStars);
+      });
+    }
+
+    paintStars();
+
+    starBtns.forEach((btn) => {
+      const val = Number(btn.getAttribute('data-rate-star') || 0);
+      btn.addEventListener('mouseenter', () => {
+        hoverStars = val;
+        paintStars();
+      });
+      btn.addEventListener('click', async () => {
+        const slug = rateBox.getAttribute('data-slug') || config.slug;
+        try {
+          const res = await fetch('/api/games/' + encodeURIComponent(slug) + '/rate', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-Token': config.csrf || '',
+            },
+            body: JSON.stringify({ stars: val }),
+          });
+          const data = await res.json();
+          if (!data.ok) {
+            window.ZenGamesUI?.toast(data.error || '请先登录后打分', true);
+            return;
+          }
+          userStars = Number(data.user_stars || val);
+          hoverStars = 0;
+          rateBox.setAttribute('data-user-stars', String(userStars));
+          paintStars();
+          if (rateSummary) {
+            rateSummary.textContent = data.rating_count > 0
+              ? `${Number(data.rating_avg).toFixed(1)} (${data.rating_count})`
+              : '未评分';
+          }
+          if (wkStat && wkVal && data.weekly_rating_count > 0) {
+            if (wkSep) wkSep.hidden = false;
+            wkStat.hidden = false;
+            wkVal.textContent = `${Number(data.weekly_rating_avg).toFixed(1)}★`;
+            wkVal.className = Number(data.weekly_rating_avg) < 2.0 ? 'rating-low' : 'rating-val';
+          }
+          if (data.auto_takedown) {
+            window.ZenGamesUI?.toast('近一周评分低于 2 星，该作品已自动下架', true);
+          } else {
+            window.ZenGamesUI?.toast(`已打 ${userStars} 星`);
+          }
+        } catch (_) {
+          window.ZenGamesUI?.toast('网络错误，打分失败', true);
+        }
+      });
+    });
+
+    rateBox.addEventListener('mouseleave', () => {
+      hoverStars = 0;
+      paintStars();
+    });
+  }
+
   // 点赞
   const likeBtn = document.getElementById('play-like-btn');
   const likeCount = document.getElementById('play-like-count');

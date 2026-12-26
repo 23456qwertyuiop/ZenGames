@@ -79,12 +79,9 @@ try {
         WebController::logout();
     }
 
-    // Admin 审核与管理后台
+    // Admin 管理后台
     if ($method === 'GET' && $path === '/admin') {
         AdminController::dashboard();
-    }
-    if ($method === 'POST' && $path === '/admin/review') {
-        AdminController::reviewAction();
     }
     if ($method === 'POST' && $path === '/admin/game') {
         AdminController::gameAction();
@@ -120,6 +117,9 @@ try {
     if ($method === 'POST' && preg_match('#^/api/games/([A-Za-z0-9_-]+)/like$#', $path, $m)) {
         ApiController::toggleLike($m[1]);
     }
+    if ($method === 'POST' && preg_match('#^/api/games/([A-Za-z0-9_-]+)/rate$#', $path, $m)) {
+        ApiController::rateGame($m[1]);
+    }
     if ($method === 'POST' && preg_match('#^/api/games/([A-Za-z0-9_-]+)/comments$#', $path, $m)) {
         ApiController::addComment($m[1]);
     }
@@ -134,8 +134,8 @@ try {
     if ($method === 'POST' && preg_match('#^/api/studio/games/(\d+)/save$#', $path, $m)) {
         ApiController::saveGame((int) $m[1]);
     }
-    if ($method === 'POST' && preg_match('#^/api/studio/games/(\d+)/submit$#', $path, $m)) {
-        ApiController::submitReview((int) $m[1]);
+    if ($method === 'POST' && preg_match('#^/api/studio/games/(\d+)/(?:submit|publish)$#', $path, $m)) {
+        ApiController::publishGame((int) $m[1]);
     }
     if ($method === 'POST' && preg_match('#^/api/studio/games/(\d+)/delete$#', $path, $m)) {
         ApiController::deleteGame((int) $m[1]);

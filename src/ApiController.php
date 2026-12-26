@@ -38,6 +38,7 @@ final class ApiController
 
     public static function getGameDetail(string $slug): never
     {
+        GameService::enforceWeeklyRatingPolicy();
         $game = GameService::findBySlug($slug);
         $user = current_user();
         if ($game === null) {
@@ -67,10 +68,12 @@ final class ApiController
             $liked = (bool) $lk->fetchColumn();
         }
 
-        $payload = GameService::publicCardPayload($game);
+        $rating = GameService::ratingSummary($game, $user !== null ? (int) $user['id'] : null);
+        $payload = GameService::publicCardPayload(array_merge($game, $rating));
         $payload['description'] = (string) $game['description'];
         $payload['status'] = (string) $game['status'];
         $payload['liked'] = $liked;
+        $payload['user_stars'] = $rating['user_stars'];
         $payload['leaderboard'] = $lbStmt->fetchAll();
         $payload['comments'] = $cmStmt->fetchAll();
         json_response(['ok' => true, 'game' => $payload]);
@@ -166,6 +169,47 @@ final class ApiController
         }
         $pdo->prepare('UPDATE games SET like_count = ? WHERE id = ?')->execute([$newLikes, (int) $game['id']]);
         json_response(['ok' => true, 'liked' => $liked, 'like_count' => $newLikes]);
+    }
+
+    public static function rateGame(string $slug): never
+    {
+        self::requireCsrf();
+        $user = self::requireUserJson();
+        $game = GameService::findBySlug($slug);
+        if ($game === null || $game['status'] !== 'published') {
+            json_response(['ok' => false, 'error' => '游戏不存在或未上架'], 404);
+        }
+        $body = json_body();
+        $stars = (int) ($body['stars'] ?? $_POST['stars'] ?? 0);
+        if ($stars < 1 || $stars > 5) {
+            json_response(['ok' => false, 'error' => '评分需在 1 到 5 星之间'], 400);
+        }
+
+        $gid = (int) $game['id'];
+        $uid = (int) $user['id'];
+        $now = utc_now();
+
+        db()->prepare(
+            'INSERT INTO game_ratings (game_id, user_id, stars, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(game_id, user_id) DO UPDATE SET stars = excluded.stars, updated_at = excluded.updated_at'
+        )->execute([$gid, $uid, $stars, $now, $now]);
+
+        GameService::refreshGameRatingStats($gid);
+        GameService::enforceWeeklyRatingPolicy(true);
+
+        $fresh = GameService::findById($gid) ?? $game;
+        $summary = GameService::ratingSummary($fresh, $uid);
+        json_response([
+            'ok' => true,
+            'user_stars' => $summary['user_stars'],
+            'rating_avg' => $summary['rating_avg'],
+            'rating_count' => $summary['rating_count'],
+            'weekly_rating_avg' => $summary['weekly_rating_avg'],
+            'weekly_rating_count' => $summary['weekly_rating_count'],
+            'status' => (string) $fresh['status'],
+            'auto_takedown' => ($fresh['status'] === 'takedown'),
+        ]);
     }
 
     public static function addComment(string $slug): never
@@ -316,7 +360,7 @@ final class ApiController
         ]);
     }
 
-    public static function submitReview(int $id): never
+    public static function publishGame(int $id): never
     {
         self::requireCsrf();
         $user = self::requireUserJson();
@@ -325,10 +369,27 @@ final class ApiController
             json_response(['ok' => false, 'error' => '无权操作该游戏'], 403);
         }
         $now = utc_now();
-        db()->prepare("UPDATE games SET status = 'pending_review', review_note = '', updated_at = ? WHERE id = ?")
-            ->execute([$now, $id]);
-        zg_audit((int) $user['id'], 'game_submit_review', 'game', (string) $id, (string) $game['title']);
-        json_response(['ok' => true, 'status' => 'pending_review', 'status_label' => ZG_STATUS_LABELS['pending_review']]);
+        $alreadyPublished = ($game['status'] === 'published' && !empty($game['published_at']));
+        $publishedAt = $alreadyPublished ? (string) $game['published_at'] : $now;
+
+        db()->prepare(
+            "UPDATE games
+             SET status = 'published',
+                 published_scene_json = scene_json,
+                 review_note = '',
+                 published_at = ?,
+                 updated_at = ?
+             WHERE id = ?"
+        )->execute([$publishedAt, $now, $id]);
+
+        zg_audit((int) $user['id'], 'game_publish', 'game', (string) $id, (string) $game['title']);
+        json_response([
+            'ok' => true,
+            'status' => 'published',
+            'status_label' => ZG_STATUS_LABELS['published'],
+            'play_url' => '/play/' . (string) $game['slug'],
+            'updated_only' => $alreadyPublished,
+        ]);
     }
 
     public static function deleteGame(int $id): never

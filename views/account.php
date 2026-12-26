@@ -82,7 +82,7 @@ $av = $user['avatar'];
       <div class="stack-actions">
         <a class="btn btn-primary btn-sm" href="/studio">开发工坊</a>
         <?php if (is_admin($user)): ?>
-          <a class="btn btn-tonal btn-sm" href="/admin">审核后台</a>
+          <a class="btn btn-tonal btn-sm" href="/admin">管理后台</a>
         <?php endif; ?>
       </div>
     </aside>

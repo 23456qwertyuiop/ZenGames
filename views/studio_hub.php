@@ -54,6 +54,10 @@ declare(strict_types=1);
               <span>v<?= (int) $mg['version'] ?></span>
               <span>·</span>
               <span>▶ <?= (int) $mg['play_count'] ?></span>
+              <?php if ((int) ($mg['rating_count'] ?? 0) > 0): ?>
+                <span>·</span>
+                <span class="metric-rating">★ <?= e(number_format((float) $mg['rating_avg'], 1)) ?> (<?= (int) $mg['rating_count'] ?>)</span>
+              <?php endif; ?>
               <span>·</span>
               <span><?= e(fmt_time($mg['updated_at'])) ?></span>
             </div>

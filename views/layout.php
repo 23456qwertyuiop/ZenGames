@@ -24,7 +24,7 @@ $extraScripts = $extraScripts ?? [];
   <title><?= e($pageTitle) ?></title>
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="/assets/app.css?v=10">
+  <link rel="stylesheet" href="/assets/app.css?v=11">
 </head>
 <body class="zg-body<?= $fullBleed ? ' zg-fullbleed' : '' ?><?= $embedMode ? ' zg-embed' : '' ?><?= !empty($appBack) ? ' zg-app-back' : '' ?>" data-page="<?= e($nav) ?>">
 <?php if (!$embedMode): ?>
@@ -52,7 +52,7 @@ $extraScripts = $extraScripts ?? [];
         <?php endif; ?>
         <?php if ($isAdmin): ?>
           <a class="nav-pill<?= $nav === 'admin' ? ' is-active' : '' ?>" href="/admin" data-testid="nav-admin">
-            <?= zg_icon('shield', 18) ?><span>审核后台</span>
+            <?= zg_icon('shield', 18) ?><span>管理后台</span>
           </a>
         <?php endif; ?>
       </nav>
@@ -112,7 +112,7 @@ $extraScripts = $extraScripts ?? [];
         <a href="/">躲猫猫</a>
         <a href="/arcade">自制图</a>
         <a href="/studio">创作</a>
-        <?php if ($isAdmin): ?><a href="/admin">审核后台</a><?php endif; ?>
+        <?php if ($isAdmin): ?><a href="/admin">管理后台</a><?php endif; ?>
       </div>
     </div>
   </footer>

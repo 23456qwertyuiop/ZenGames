@@ -2,7 +2,6 @@
 declare(strict_types=1);
 /** @var string $tab */
 /** @var array $stats */
-/** @var array $pendingGames */
 /** @var array $allGames */
 /** @var array $allUsers */
 /** @var array $dbSummary */
@@ -12,10 +11,9 @@ declare(strict_types=1);
 ?>
 <section class="section-block" data-testid="admin-page" data-tab="<?= e($tab) ?>">
   <div class="store-head-row">
-    <h1 class="page-h1">审核与管理</h1>
+    <h1 class="page-h1">管理后台</h1>
     <div class="admin-tabs">
-      <a class="chip<?= $tab === 'queue' ? ' is-active' : '' ?>" href="/admin?tab=queue" data-testid="admin-tab-queue">待审（<?= (int) $stats['pending'] ?>）</a>
-      <a class="chip<?= $tab === 'games' ? ' is-active' : '' ?>" href="/admin?tab=games" data-testid="admin-tab-games">作品</a>
+      <a class="chip<?= $tab === 'games' ? ' is-active' : '' ?>" href="/admin?tab=games" data-testid="admin-tab-games">作品（<?= (int) $stats['total_games'] ?>）</a>
       <a class="chip<?= $tab === 'users' ? ' is-active' : '' ?>" href="/admin?tab=users" data-testid="admin-tab-users">用户</a>
       <a class="chip<?= $tab === 'databases' ? ' is-active' : '' ?>" href="/admin?tab=databases" data-testid="admin-tab-databases">数据库</a>
       <a class="chip<?= $tab === 'ranked' ? ' is-active' : '' ?>" href="/admin?tab=ranked" data-testid="admin-tab-ranked">赛季</a>
@@ -25,12 +23,16 @@ declare(strict_types=1);
 
   <div class="kpi-grid">
     <div class="kpi-card">
-      <div class="kpi-label">待审核</div>
-      <div class="kpi-val kpi-warn"><?= (int) $stats['pending'] ?></div>
-    </div>
-    <div class="kpi-card">
       <div class="kpi-label">已上架 / 总数</div>
       <div class="kpi-val"><?= (int) $stats['published'] ?> / <?= (int) $stats['total_games'] ?></div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">已下架</div>
+      <div class="kpi-val kpi-warn"><?= (int) $stats['takedown'] ?></div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">评分次数</div>
+      <div class="kpi-val"><?= (int) $stats['ratings'] ?></div>
     </div>
     <div class="kpi-card">
       <div class="kpi-label">用户</div>
@@ -47,166 +49,71 @@ declare(strict_types=1);
   </div>
 </section>
 
-<?php if ($tab === 'queue'): ?>
-<section class="section-block">
-  <?php if ($pendingGames === []): ?>
-    <div class="empty-card">
-      <div class="empty-title">待审核队列为空</div>
-    </div>
-  <?php elseif ($tab === 'ranked'): ?>
-<section class="section-block surface-card">
-  <h2 class="card-title">赛季管理（每 30 天自动切换）</h2>
-  <form method="post" action="/admin/season" class="review-form">
-    <input type="hidden" name="_token" value="<?= e($csrf) ?>">
-    <input type="text" name="code" maxlength="12" placeholder="留空自动顺延（如 S2）">
-    <button type="submit" class="btn btn-primary btn-sm">立即开启下个赛季</button>
-  </form>
-  <div class="divider"></div>
-  <div class="table-scroll">
-    <table class="data-table">
-      <thead>
-        <tr>
-          <th>赛季</th>
-          <th>状态</th>
-          <th>参赛人数</th>
-          <th>对局数</th>
-          <th>起止时间</th>
-        </tr>
-      </thead>
-      <tbody>
-        <?php foreach ($seasons as $s): ?>
-          <tr>
-            <td><strong><?= e($s['code']) ?></strong></td>
-            <td><span class="badge <?= (int) $s['is_active'] === 1 ? 'badge-status-published' : 'badge-status-draft' ?>"><?= (int) $s['is_active'] === 1 ? '当前' : '历史' ?></span></td>
-            <td><?= (int) $s['player_cnt'] ?></td>
-            <td><?= (int) $s['match_cnt'] ?></td>
-            <td><?= e(fmt_time($s['starts_at'])) ?> ~ <?= e(fmt_time($s['ends_at'])) ?></td>
-          </tr>
-        <?php endforeach; ?>
-      </tbody>
-    </table>
-  </div>
-</section>
-<?php else: ?>
-    <div class="review-list">
-      <?php foreach ($pendingGames as $pg): ?>
-        <div class="surface-card review-card" data-testid="review-card" data-game-id="<?= (int) $pg['id'] ?>">
-          <div class="review-card-head">
-            <div>
-              <div class="project-title-row">
-                <strong><?= e($pg['title']) ?></strong>
-                <span class="badge badge-mode"><?= e(strtoupper($pg['engine_mode'])) ?></span>
-              </div>
-              <div class="project-meta">
-                <span><?= e($pg['author_name']) ?></span>
-                <span>·</span>
-                <span><?= e(ZG_CATEGORIES[$pg['category']] ?? $pg['category']) ?></span>
-                <span>·</span>
-                <span>v<?= (int) $pg['version'] ?></span>
-                <span>·</span>
-                <span><?= e(fmt_time($pg['updated_at'])) ?></span>
-              </div>
-            </div>
-            <div class="project-actions">
-              <a class="btn btn-tonal btn-sm" href="/play/<?= e($pg['slug']) ?>?preview=1" target="_blank" rel="noopener">试玩</a>
-              <a class="btn btn-outline btn-sm" href="/studio/<?= (int) $pg['id'] ?>" target="_blank" rel="noopener">源码</a>
-            </div>
-          </div>
-
-          <?php if (trim((string) $pg['summary']) !== ''): ?>
-            <p class="body-text"><?= e($pg['summary']) ?></p>
-          <?php endif; ?>
-
-          <form method="post" action="/admin/review" class="review-form">
-            <input type="hidden" name="_token" value="<?= e($csrf) ?>">
-            <input type="hidden" name="game_id" value="<?= (int) $pg['id'] ?>">
-            <input type="text" name="review_note" maxlength="300" placeholder="审核意见（可选）" aria-label="审核意见">
-            <button type="submit" name="decision" value="approve" class="btn btn-primary btn-sm">批准上架</button>
-            <button type="submit" name="decision" value="reject" class="btn btn-quiet-danger btn-sm">驳回</button>
-          </form>
-        </div>
-      <?php endforeach; ?>
-    </div>
-  <?php endif; ?>
-</section>
-<?php elseif ($tab === 'games'): ?>
+<?php if ($tab === 'games'): ?>
 <section class="section-block surface-card table-scroll">
-  <table class="data-table">
-    <thead>
-      <tr>
-        <th>作品</th>
-        <th>作者</th>
-        <th>维度</th>
-        <th>状态</th>
-        <th>游玩 / 赞</th>
-        <th>操作</th>
-      </tr>
-    </thead>
-    <tbody>
-      <?php foreach ($allGames as $g): ?>
-        <tr>
-          <td>
-            <a href="/play/<?= e($g['slug']) ?>?preview=1"><strong><?= e($g['title']) ?></strong></a>
-            <div class="td-sub">#<?= (int) $g['id'] ?> · <?= e($g['slug']) ?></div>
-          </td>
-          <td><?= e($g['author_name']) ?></td>
-          <td><?= e(strtoupper($g['engine_mode'])) ?> · <?= e(ZG_CATEGORIES[$g['category']] ?? $g['category']) ?></td>
-          <td><span class="badge badge-status-<?= e($g['status']) ?>"><?= e(ZG_STATUS_LABELS[$g['status']] ?? $g['status']) ?></span></td>
-          <td><?= (int) $g['play_count'] ?> / <?= (int) $g['like_count'] ?></td>
-          <td>
-            <div class="table-actions">
-              <a class="btn btn-outline btn-xs" href="/studio/<?= (int) $g['id'] ?>">编辑</a>
-              <form method="post" action="/admin/game" class="inline-form">
-                <input type="hidden" name="_token" value="<?= e($csrf) ?>">
-                <input type="hidden" name="game_id" value="<?= (int) $g['id'] ?>">
-                <button type="submit" name="action" value="toggle_feature" class="btn btn-tonal btn-xs"><?= (int) $g['is_featured'] === 1 ? '取消精选' : '精选' ?></button>
-                <?php if ($g['status'] === 'published'): ?>
-                  <button type="submit" name="action" value="takedown" class="btn btn-outline btn-xs">下架</button>
-                <?php elseif ($tab === 'ranked'): ?>
-<section class="section-block surface-card">
-  <h2 class="card-title">赛季管理（每 30 天自动切换）</h2>
-  <form method="post" action="/admin/season" class="review-form">
-    <input type="hidden" name="_token" value="<?= e($csrf) ?>">
-    <input type="text" name="code" maxlength="12" placeholder="留空自动顺延（如 S2）">
-    <button type="submit" class="btn btn-primary btn-sm">立即开启下个赛季</button>
-  </form>
-  <div class="divider"></div>
-  <div class="table-scroll">
+  <?php if ($allGames === []): ?>
+    <div class="empty-card">
+      <div class="empty-title">暂无自制作品</div>
+    </div>
+  <?php else: ?>
     <table class="data-table">
       <thead>
         <tr>
-          <th>赛季</th>
+          <th>作品</th>
+          <th>作者</th>
+          <th>维度</th>
           <th>状态</th>
-          <th>参赛人数</th>
-          <th>对局数</th>
-          <th>起止时间</th>
+          <th>总评分 / 近7天</th>
+          <th>游玩 / 赞</th>
+          <th>操作</th>
         </tr>
       </thead>
       <tbody>
-        <?php foreach ($seasons as $s): ?>
+        <?php foreach ($allGames as $g): ?>
+          <?php
+            $rCnt = (int) ($g['rating_count'] ?? 0);
+            $rAvg = (float) ($g['rating_avg'] ?? 0);
+            $wkCnt = (int) ($g['weekly_rating_count'] ?? 0);
+            $wkAvg = (float) ($g['weekly_rating_avg'] ?? 0);
+            $wkLow = ($wkCnt > 0 && $wkAvg < 2.0);
+          ?>
           <tr>
-            <td><strong><?= e($s['code']) ?></strong></td>
-            <td><span class="badge <?= (int) $s['is_active'] === 1 ? 'badge-status-published' : 'badge-status-draft' ?>"><?= (int) $s['is_active'] === 1 ? '当前' : '历史' ?></span></td>
-            <td><?= (int) $s['player_cnt'] ?></td>
-            <td><?= (int) $s['match_cnt'] ?></td>
-            <td><?= e(fmt_time($s['starts_at'])) ?> ~ <?= e(fmt_time($s['ends_at'])) ?></td>
+            <td>
+              <a href="/play/<?= e($g['slug']) ?>?preview=1"><strong><?= e($g['title']) ?></strong></a>
+              <div class="td-sub">#<?= (int) $g['id'] ?> · <?= e($g['slug']) ?></div>
+              <?php if (!empty($g['review_note'])): ?>
+                <div class="td-sub rating-low"><?= e($g['review_note']) ?></div>
+              <?php endif; ?>
+            </td>
+            <td><?= e($g['author_name']) ?></td>
+            <td><?= e(strtoupper($g['engine_mode'])) ?> · <?= e(ZG_CATEGORIES[$g['category']] ?? $g['category']) ?></td>
+            <td><span class="badge badge-status-<?= e($g['status']) ?>"><?= e(ZG_STATUS_LABELS[$g['status']] ?? $g['status']) ?></span></td>
+            <td>
+              <div><?= $rCnt > 0 ? ('★ ' . e(number_format($rAvg, 1)) . ' (' . $rCnt . ')') : '—' ?></div>
+              <div class="td-sub<?= $wkLow ? ' rating-low' : '' ?>">7天：<?= $wkCnt > 0 ? (e(number_format($wkAvg, 1)) . '★ (' . $wkCnt . ')') : '无' ?></div>
+            </td>
+            <td><?= (int) $g['play_count'] ?> / <?= (int) $g['like_count'] ?></td>
+            <td>
+              <div class="table-actions">
+                <a class="btn btn-outline btn-xs" href="/studio/<?= (int) $g['id'] ?>">编辑</a>
+                <form method="post" action="/admin/game" class="inline-form">
+                  <input type="hidden" name="_token" value="<?= e($csrf) ?>">
+                  <input type="hidden" name="game_id" value="<?= (int) $g['id'] ?>">
+                  <button type="submit" name="action" value="toggle_feature" class="btn btn-tonal btn-xs"><?= (int) $g['is_featured'] === 1 ? '取消精选' : '精选' ?></button>
+                  <?php if ($g['status'] === 'published'): ?>
+                    <button type="submit" name="action" value="takedown" class="btn btn-outline btn-xs">下架</button>
+                  <?php else: ?>
+                    <button type="submit" name="action" value="publish" class="btn btn-primary btn-xs">上架</button>
+                  <?php endif; ?>
+                  <button type="submit" name="action" value="delete" class="btn btn-quiet-danger btn-xs" data-confirm="确定永久删除此游戏及其云数据吗？">删除</button>
+                </form>
+              </div>
+            </td>
           </tr>
         <?php endforeach; ?>
       </tbody>
     </table>
-  </div>
-</section>
-<?php else: ?>
-                  <button type="submit" name="action" value="publish" class="btn btn-primary btn-xs">上架</button>
-                <?php endif; ?>
-                <button type="submit" name="action" value="delete" class="btn btn-quiet-danger btn-xs" data-confirm="确定永久删除此游戏及其云数据吗？">删除</button>
-              </form>
-            </div>
-          </td>
-        </tr>
-      <?php endforeach; ?>
-    </tbody>
-  </table>
+  <?php endif; ?>
 </section>
 <?php elseif ($tab === 'users'): ?>
 <section class="section-block surface-card table-scroll">
@@ -224,7 +131,7 @@ declare(strict_types=1);
     <tbody>
       <?php foreach ($allUsers as $u): ?>
         <tr>
-          <td><strong><?= e($u['display_name']) ?></strong><?php if ((int) $u['is_banned'] === 1): ?> <span class="badge badge-status-rejected">封禁</span><?php endif; ?></td>
+          <td><strong><?= e($u['display_name']) ?></strong><?php if ((int) $u['is_banned'] === 1): ?> <span class="badge badge-status-takedown">封禁</span><?php endif; ?></td>
           <td><code><?= e($u['zenlc_id']) ?></code></td>
           <td><?= e($u['role']) ?></td>
           <td><?= (int) $u['game_count'] ?></td>

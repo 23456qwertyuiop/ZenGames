@@ -9,7 +9,7 @@ final class WebController
         $category = trim((string) ($_GET['category'] ?? 'all'));
         $mode = trim((string) ($_GET['mode'] ?? 'all'));
         $sort = trim((string) ($_GET['sort'] ?? 'hot'));
-        if (!in_array($sort, ['hot', 'newest', 'likes', 'featured'], true)) {
+        if (!in_array($sort, ['hot', 'rating', 'newest', 'likes', 'featured'], true)) {
             $sort = 'hot';
         }
         if (!in_array($mode, ['all', '3d', '2d'], true)) {
@@ -44,6 +44,7 @@ final class WebController
 
     public static function play(string $slug): never
     {
+        GameService::enforceWeeklyRatingPolicy();
         $game = GameService::findBySlug($slug);
         $user = current_user();
         if ($game === null) {
@@ -52,7 +53,7 @@ final class WebController
         $canManage = GameService::canManageGame($user, $game);
         $isPreview = (($_GET['preview'] ?? '') === '1' && $canManage);
         if ($game['status'] !== 'published' && !$canManage) {
-            render_error(403, '游戏未上架', '该作品当前正在审核或处于草稿状态，暂不可公开游玩。');
+            render_error(403, '游戏未上架', '该作品尚未上架或已因低分自动下架，暂不可公开游玩。');
         }
 
         $pdo = db();
@@ -76,8 +77,9 @@ final class WebController
             $lk->execute([(int) $game['id'], (int) $user['id']]);
             $liked = (bool) $lk->fetchColumn();
         }
+        $rating = GameService::ratingSummary($game, $user !== null ? (int) $user['id'] : null);
 
-        // 上架游戏默认加载已审核快照，创作者预览或未上架预览加载最新草稿
+        // 上架游戏默认加载已发布快照，创作者预览或未上架预览加载最新草稿
         $sceneStr = (!$isPreview && !empty($game['published_scene_json']))
             ? (string) $game['published_scene_json']
             : (string) $game['scene_json'];
@@ -116,6 +118,7 @@ final class WebController
             'leaderboard' => $leaderboard,
             'comments' => $comments,
             'liked' => $liked,
+            'rating' => $rating,
             'canManage' => $canManage,
             'isPreview' => $isPreview,
             'mpEnabled' => $mpEnabled,
@@ -125,7 +128,7 @@ final class WebController
             'nav' => 'arcade',
             'extraScripts' => [
                 ['src' => '/assets/engine.js?v=11', 'type' => 'module'],
-                ['src' => '/assets/play.js?v=8', 'type' => 'module'],
+                ['src' => '/assets/play.js?v=9', 'type' => 'module'],
             ],
         ]);
     }
@@ -194,7 +197,7 @@ final class WebController
             'fullBleed' => true,
             'extraScripts' => [
                 ['src' => '/assets/engine.js?v=11', 'type' => 'module'],
-                ['src' => '/assets/studio.js?v=7', 'type' => 'module'],
+                ['src' => '/assets/studio.js?v=8', 'type' => 'module'],
             ],
         ]);
     }

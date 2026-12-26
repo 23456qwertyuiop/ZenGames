@@ -37,6 +37,8 @@ function zg_icon(string $name, int $size = 20): string
         'move' => '<path d="M12 3v18M3 12h18"/><path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
         'rotate' => '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>',
         'scale' => '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 15 15 9M11 9h4v4"/>',
+        'star' => '<path d="m12 3.5 2.65 5.37 5.93.86-4.29 4.18 1.01 5.91L12 17.03l-5.3 2.79 1.01-5.91-4.29-4.18 5.93-.86L12 3.5Z"/>',
+        'star_filled' => '<path fill="currentColor" d="m12 3.5 2.65 5.37 5.93.86-4.29 4.18 1.01 5.91L12 17.03l-5.3 2.79 1.01-5.91-4.29-4.18 5.93-.86L12 3.5Z"/>',
     ];
     $body = $paths[$name] ?? '<circle cx="12" cy="12" r="8"/>';
     return '<svg class="ico" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $body . '</svg>';
