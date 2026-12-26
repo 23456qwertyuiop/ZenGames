@@ -73,6 +73,51 @@ final class ZenGamesDatabase
                 $pdo->exec("ALTER TABLE ranked_match_players ADD COLUMN {$name} {$def}");
             }
         }
+
+        // 无损迁移好友联机与私密房字段
+        $uCols = [];
+        foreach ($pdo->query('PRAGMA table_info(users)')->fetchAll() as $c) {
+            $uCols[(string) $c['name']] = true;
+        }
+        if (!isset($uCols['last_active_ms'])) {
+            $pdo->exec('ALTER TABLE users ADD COLUMN last_active_ms INTEGER NOT NULL DEFAULT 0');
+        }
+
+        $mCols = [];
+        foreach ($pdo->query('PRAGMA table_info(ranked_matches)')->fetchAll() as $c) {
+            $mCols[(string) $c['name']] = true;
+        }
+        if (!isset($mCols['is_private'])) {
+            $pdo->exec('ALTER TABLE ranked_matches ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!isset($mCols['host_key'])) {
+            $pdo->exec("ALTER TABLE ranked_matches ADD COLUMN host_key TEXT NOT NULL DEFAULT ''");
+        }
+
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS friendships (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                addressee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE (requester_id, addressee_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_friendships_req ON friendships(requester_id, status);
+            CREATE INDEX IF NOT EXISTS idx_friendships_addr ON friendships(addressee_id, status);
+            CREATE TABLE IF NOT EXISTS friend_invites (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                from_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                to_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                match_code TEXT NOT NULL,
+                track_name TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at_ms INTEGER NOT NULL,
+                expires_at_ms INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_friend_invites_to ON friend_invites(to_user_id, status, expires_at_ms);
+        ");
     }
 
     private static function seedActiveSeason(PDO $pdo): void

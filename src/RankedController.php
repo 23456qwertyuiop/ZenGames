@@ -159,11 +159,15 @@ final class RankedController
     {
         $season = self::activeSeason();
         $user = current_user();
+        if ($user !== null) {
+            FriendController::touchActive((int) $user['id']);
+        }
         $profile = $user !== null ? self::userProfile((int) $season['id'], (int) $user['id']) : null;
         $leaderboard = self::seasonLeaderboard((int) $season['id'], 50);
         $onlineRacers = self::activeRacersCount();
 
         $daysLeft = max(0, (int) ceil((strtotime((string) $season['ends_at'] . ' UTC') - time()) / 86400));
+        $inviteCode = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($_GET['invite'] ?? '')) ?: '');
         $bootstrap = [
             'season' => [
                 'id' => (int) $season['id'],
@@ -175,7 +179,10 @@ final class RankedController
             'tracks' => RankedTracks::listTracks(),
             'playerAvatar' => $user !== null ? $user['avatar'] : default_avatar(),
             'playerName' => $user !== null ? (string) $user['display_name'] : '游客',
+            'selfUserId' => $user !== null ? (int) $user['id'] : null,
             'authenticated' => $user !== null,
+            'inviteCode' => $inviteCode,
+            'siteUrl' => site_url(),
             'profile' => $profile,
             'csrf' => csrf_token(),
         ];
@@ -191,8 +198,8 @@ final class RankedController
             'rankedBootstrap' => $bootstrap,
             'nav' => 'ranked',
             'extraScripts' => [
-                ['src' => '/assets/engine.js?v=8', 'type' => 'module'],
-                ['src' => '/assets/ranked.js?v=8', 'type' => 'module'],
+                ['src' => '/assets/engine.js?v=9', 'type' => 'module'],
+                ['src' => '/assets/ranked.js?v=9', 'type' => 'module'],
             ],
         ]);
     }
@@ -237,27 +244,48 @@ final class RankedController
         )->execute([$ident['player_key']]);
 
         $tracks = RankedTracks::listTracks();
+        $partyCreate = !empty($body['party_create']);
+        $inviteCode = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($body['invite_code'] ?? '')) ?: '');
+        $reqTrackId = (string) ($body['track_id'] ?? '');
         $match = null;
-        $cands = $pdo->query("SELECT * FROM ranked_matches WHERE status = 'waiting' ORDER BY id ASC LIMIT 10")->fetchAll();
-        foreach ($cands as $cand) {
-            if (!isset($tracks[(string) $cand['track_id']])) {
-                continue;
+
+        if ($inviteCode !== '') {
+            $st = $pdo->prepare("SELECT * FROM ranked_matches WHERE match_code = ? AND status = 'waiting' LIMIT 1");
+            $st->execute([$inviteCode]);
+            $cand = $st->fetch();
+            if (!is_array($cand)) {
+                json_response(['ok' => false, 'error' => '好友房间已开赛或不存在'], 404);
             }
             $cnt = self::countMatchPlayers((int) $cand['id'], $nowMs);
-            if ($cnt < (int) $cand['max_players']) {
-                $match = $cand;
-                break;
+            if ($cnt >= (int) $cand['max_players']) {
+                json_response(['ok' => false, 'error' => '该好友房间已满（5/5）'], 409);
+            }
+            $match = $cand;
+        } elseif (!$partyCreate) {
+            // 公开匹配：只进入公开队列（绝不混入好友私密房）
+            $cands = $pdo->query("SELECT * FROM ranked_matches WHERE status = 'waiting' AND is_private = 0 ORDER BY id ASC LIMIT 10")->fetchAll();
+            foreach ($cands as $cand) {
+                if (!isset($tracks[(string) $cand['track_id']])) {
+                    continue;
+                }
+                $cnt = self::countMatchPlayers((int) $cand['id'], $nowMs);
+                if ($cnt < (int) $cand['max_players']) {
+                    $match = $cand;
+                    break;
+                }
             }
         }
 
         if ($match === null) {
             $code = self::genCode();
-            $trackId = RankedTracks::pickRandomTrackId();
-            $autoFillAt = $nowMs + self::AUTO_FILL_DELAY_MS;
+            $trackId = isset($tracks[$reqTrackId]) ? $reqTrackId : RankedTracks::pickRandomTrackId();
+            $isPrivate = $partyCreate ? 1 : 0;
+            $hostKey = $partyCreate ? $ident['player_key'] : '';
+            $autoFillAt = $partyCreate ? 0 : ($nowMs + self::AUTO_FILL_DELAY_MS);
             $pdo->prepare(
-                'INSERT INTO ranked_matches (match_code, season_id, track_id, status, max_players, min_players, countdown_at_ms, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-            )->execute([$code, (int) $season['id'], $trackId, 'waiting', self::MAX_PLAYERS, self::MIN_PLAYERS, $autoFillAt, $now, $now]);
+                'INSERT INTO ranked_matches (match_code, season_id, track_id, status, is_private, host_key, max_players, min_players, countdown_at_ms, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$code, (int) $season['id'], $trackId, 'waiting', $isPrivate, $hostKey, self::MAX_PLAYERS, self::MIN_PLAYERS, $autoFillAt, $now, $now]);
             $matchId = (int) $pdo->lastInsertId();
             $match = $pdo->query("SELECT * FROM ranked_matches WHERE id = {$matchId}")->fetch();
         }
@@ -291,13 +319,16 @@ final class RankedController
             $nowMs,
         ]);
 
-        // 满 5 名真人立即分配阵营开局；否则保持 5 秒自动补 AI 倒计时
+        // 公开局：满 5 名真人立即开局，否则维持 5 秒自动补 AI；好友私密房由房主手动点开始
+        $isPriv = ((int) ($match['is_private'] ?? 0) === 1);
         $totalNow = self::countMatchPlayers($matchId, $nowMs);
-        if ($totalNow >= self::MAX_PLAYERS) {
-            self::assignRolesAndBeginHiding($matchId, $nowMs);
-        } elseif ((int) $match['countdown_at_ms'] === 0) {
-            $pdo->prepare('UPDATE ranked_matches SET countdown_at_ms = ?, updated_at = ? WHERE id = ?')
-                ->execute([$nowMs + self::AUTO_FILL_DELAY_MS, $now, $matchId]);
+        if (!$isPriv) {
+            if ($totalNow >= self::MAX_PLAYERS) {
+                self::assignRolesAndBeginHiding($matchId, $nowMs);
+            } elseif ((int) $match['countdown_at_ms'] === 0) {
+                $pdo->prepare('UPDATE ranked_matches SET countdown_at_ms = ?, updated_at = ? WHERE id = ?')
+                    ->execute([$nowMs + self::AUTO_FILL_DELAY_MS, $now, $matchId]);
+            }
         }
 
         $match = $pdo->query("SELECT * FROM ranked_matches WHERE id = {$matchId}")->fetch();
@@ -318,6 +349,7 @@ final class RankedController
     {
         $body = json_body();
         self::requireCsrf($body);
+        $ident = self::identity();
         $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($body['match_code'] ?? '')) ?: '');
         $pdo = db();
         $st = $pdo->prepare('SELECT * FROM ranked_matches WHERE match_code = ? LIMIT 1');
@@ -327,9 +359,51 @@ final class RankedController
             json_response(['ok' => false, 'error' => '当前对局已开始'], 400);
         }
         $nowMs = self::nowMs();
-        self::fillBotsIntoMatch((int) $match['id'], $nowMs, self::MAX_PLAYERS);
-        self::assignRolesAndBeginHiding((int) $match['id'], $nowMs);
+        $matchId = (int) $match['id'];
+        $fillBots = !isset($body['fill_bots']) || !empty($body['fill_bots']);
+        if ($fillBots) {
+            self::fillBotsIntoMatch($matchId, $nowMs, self::MAX_PLAYERS);
+        } else {
+            $cnt = self::countMatchPlayers($matchId, $nowMs);
+            if ($cnt < self::MIN_PLAYERS) {
+                json_response(['ok' => false, 'error' => '纯好友开赛至少需要 2 名玩家，或选择补 AI 开赛'], 400);
+            }
+        }
+        self::assignRolesAndBeginHiding($matchId, $nowMs);
         json_response(['ok' => true]);
+    }
+
+    public static function switchPartyMap(): never
+    {
+        $body = json_body();
+        self::requireCsrf($body);
+        $ident = self::identity();
+        $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($body['match_code'] ?? '')) ?: '');
+        $trackId = (string) ($body['track_id'] ?? '');
+        $tracks = RankedTracks::listTracks();
+        if (!isset($tracks[$trackId])) {
+            json_response(['ok' => false, 'error' => '地图不存在'], 400);
+        }
+        $pdo = db();
+        $st = $pdo->prepare("SELECT * FROM ranked_matches WHERE match_code = ? AND status = 'waiting' AND is_private = 1 LIMIT 1");
+        $st->execute([$code]);
+        $match = $st->fetch();
+        if (!is_array($match)) {
+            json_response(['ok' => false, 'error' => '好友房间不存在或已开赛'], 404);
+        }
+        if ((string) ($match['host_key'] ?? '') !== '' && (string) $match['host_key'] !== $ident['player_key']) {
+            json_response(['ok' => false, 'error' => '仅房主可切换地图'], 403);
+        }
+        $pdo->prepare('UPDATE ranked_matches SET track_id = ?, updated_at = ? WHERE id = ?')
+            ->execute([$trackId, utc_now(), (int) $match['id']]);
+        $match['track_id'] = $trackId;
+        $state = self::buildAndSaveHotState($match, $ident, null, self::nowMs());
+        json_response([
+            'ok' => true,
+            'track' => $tracks[$trackId],
+            'scene' => RankedTracks::buildScene($trackId),
+            'state' => $state,
+        ]);
     }
 
     public static function fillBots(): never
@@ -764,6 +838,8 @@ final class RankedController
 
             return [
                 'match_code' => $code,
+                'is_private' => !empty($hot['is_private']),
+                'host_key' => (string) ($hot['host_key'] ?? ''),
                 'track_id' => $trackId,
                 'track_name' => (string) ($hot['track_name'] ?? '糖果小镇'),
                 'status' => $status,
@@ -816,14 +892,15 @@ final class RankedController
             $hideStart = (int) $match['race_start_ms'];
             $raceEnd = (int) $match['race_end_ms'];
 
-            // 1. 等待阶段：满 5 人或满 5 秒自动补 AI 并分配 1 猎人 + 4 躲藏者开启 15s 躲藏期
+            // 1. 等待阶段：公开局满 5 人或满 5 秒自动补 AI 开局；好友私密房由房主手动点开赛
+            $isPrivMatch = ((int) ($match['is_private'] ?? 0) === 1);
             if ($status === 'waiting') {
                 $pdo->prepare('UPDATE ranked_match_players SET last_seen_ms = ? WHERE match_id = ? AND player_key = ?')
                     ->execute([$nowMs, $matchId, $ident['player_key']]);
                 $pdo->prepare('DELETE FROM ranked_match_players WHERE match_id = ? AND is_bot = 0 AND last_seen_ms < ?')
                     ->execute([$matchId, $nowMs - self::STALE_MS]);
                 $cnt = (int) $pdo->query("SELECT COUNT(*) FROM ranked_match_players WHERE match_id = {$matchId}")->fetchColumn();
-                if ($cnt >= self::MAX_PLAYERS || ($cnt >= 1 && $countdownAt > 0 && $nowMs >= $countdownAt)) {
+                if (!$isPrivMatch && ($cnt >= self::MAX_PLAYERS || ($cnt >= 1 && $countdownAt > 0 && $nowMs >= $countdownAt))) {
                     if ($cnt < self::MAX_PLAYERS) {
                         self::fillBotsIntoMatch($matchId, $nowMs, self::MAX_PLAYERS);
                     }
@@ -1169,6 +1246,8 @@ final class RankedController
 
             // 9. 持久化热缓存元数据
             $hot['match_id'] = $matchId;
+            $hot['is_private'] = $isPrivMatch;
+            $hot['host_key'] = (string) ($match['host_key'] ?? '');
             $hot['avg_points'] = $avgPoints;
             $hot['status'] = $status;
             $hot['track_id'] = $trackId;
@@ -1184,7 +1263,7 @@ final class RankedController
             rewind($fp);
             fwrite($fp, (string) json_encode($hot, JSON_UNESCAPED_SLASHES));
 
-            $autoStartLeftMs = ($status === 'waiting' && $countdownAt > 0) ? max(0, $countdownAt - $nowMs) : null;
+            $autoStartLeftMs = ($status === 'waiting' && !$isPrivMatch && $countdownAt > 0) ? max(0, $countdownAt - $nowMs) : null;
             $phaseLeftMs = match ($status) {
                 'hiding' => max(0, $seekStart - $nowMs),
                 'seeking' => max(0, $raceEnd - $nowMs),
@@ -1193,6 +1272,8 @@ final class RankedController
 
             return [
                 'match_code' => (string) $match['match_code'],
+                'is_private' => $isPrivMatch,
+                'host_key' => (string) ($match['host_key'] ?? ''),
                 'track_id' => $trackId,
                 'track_name' => (string) $track['name'],
                 'status' => $status,
@@ -1211,6 +1292,9 @@ final class RankedController
                 'win_reason' => $winReason,
                 'server_ms' => $nowMs,
                 'players' => $playersOut,
+                'scene_if_changed' => ($input !== null && !empty($input['client_track_id']) && (string) $input['client_track_id'] !== $trackId)
+                    ? RankedTracks::buildScene($trackId)
+                    : null,
             ];
         } finally {
             flock($fp, LOCK_UN);

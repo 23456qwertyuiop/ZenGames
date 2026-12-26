@@ -513,6 +513,86 @@ function buildHunterRing3D() {
 // ============================================================================
 const gltfLoader = new GLTFLoader();
 
+function buildDecorLandmark3D(decorType, baseColor = '#ec5b86') {
+  const grp = new THREE.Group();
+  const mkMat = (col, rough = 0.42, metal = 0.08, em = '#000000', emI = 0) =>
+    new THREE.MeshStandardMaterial({ color: col, roughness: rough, metalness: metal, emissive: em, emissiveIntensity: emI });
+
+  if (decorType === 'decor_umbrella') {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.5, 12), mkMat('#ffffff', 0.35));
+    pole.position.y = 1.25;
+    const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.7, 0.72, 12), mkMat(baseColor, 0.45));
+    canopy.position.y = 2.65;
+    const topBtn = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), mkMat('#fff6e5', 0.3));
+    topBtn.position.y = 3.04;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(1.66, 0.06, 8, 24), mkMat('#ffffff', 0.4));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 2.3;
+    grp.add(pole, canopy, topBtn, rim);
+  } else if (decorType === 'decor_lollipop') {
+    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.8, 12), mkMat('#ffffff', 0.3));
+    stick.position.y = 1.4;
+    const candy = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 0.28, 24), mkMat(baseColor, 0.28));
+    candy.rotation.x = Math.PI / 2;
+    candy.position.y = 3.35;
+    const swirl = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.11, 10, 24), mkMat('#ffffff', 0.25));
+    swirl.position.set(0, 3.35, 0.13);
+    const swirl2 = swirl.clone();
+    swirl2.position.z = -0.13;
+    grp.add(stick, candy, swirl, swirl2);
+  } else if (decorType === 'decor_donut') {
+    const dough = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.52, 16, 28), mkMat('#e6a96b', 0.55));
+    dough.position.y = 1.95;
+    const icing = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.48, 14, 28, Math.PI * 1.4), mkMat(baseColor, 0.3));
+    icing.position.set(0, 2.02, 0.06);
+    icing.rotation.z = -0.2;
+    const pedL = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.7, 12), mkMat('#ffffff', 0.4));
+    pedL.position.set(-0.9, 0.35, 0);
+    const pedR = pedL.clone();
+    pedR.position.x = 0.9;
+    grp.add(dough, icing, pedL, pedR);
+  } else if (decorType === 'decor_giant_mushroom') {
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.65, 2.4, 16), mkMat('#fff5e6', 0.5));
+    stem.position.y = 1.2;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(1.75, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.52), mkMat(baseColor, 0.32, 0.05, baseColor, 0.18));
+    cap.position.y = 2.25;
+    const glowRim = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.08, 8, 24), mkMat('#fff7c2', 0.2, 0, '#ffe885', 0.5));
+    glowRim.rotation.x = Math.PI / 2;
+    glowRim.position.y = 2.28;
+    grp.add(stem, cap, glowRim);
+    const dotMat = mkMat('#ffffff', 0.3);
+    [[0.75, 3.3, 0.55], [-0.8, 3.2, -0.45], [0.1, 3.85, -0.35], [-0.4, 3.05, 0.95], [0.95, 2.95, -0.6]].forEach(([dx, dy, dz]) => {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), dotMat);
+      dot.position.set(dx, dy, dz);
+      grp.add(dot);
+    });
+  } else if (decorType === 'decor_holo') {
+    const ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.07, 10, 32), mkMat(baseColor, 0.18, 0.3, baseColor, 0.7));
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.055, 10, 28), mkMat('#ffffff', 0.18, 0.3, baseColor, 0.55));
+    ring2.rotation.x = Math.PI / 3;
+    ring2.rotation.y = Math.PI / 4;
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), mkMat('#e0f2fe', 0.15, 0.4, baseColor, 0.65));
+    grp.add(ring1, ring2, core);
+  } else {
+    // decor_arch 精美双柱彩拱门
+    const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 3.8, 14), mkMat('#ffffff', 0.4));
+    pL.position.set(-2.6, 1.9, 0);
+    const pR = pL.clone();
+    pR.position.x = 2.6;
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.32, 12, 24, Math.PI), mkMat(baseColor, 0.35));
+    arch.position.set(0, 3.8, 0);
+    grp.add(pL, pR, arch);
+  }
+
+  grp.traverse((ch) => {
+    if (ch.isMesh) {
+      ch.castShadow = true;
+      ch.receiveShadow = true;
+    }
+  });
+  return grp;
+}
+
 export function createSceneObject3D(def, onModelLoaded) {
   const type = def.type || 'box';
   const color = def.color || '#1873d3';
@@ -523,6 +603,8 @@ export function createSceneObject3D(def, onModelLoaded) {
   let obj;
   if (type.startsWith('prop_')) {
     obj = buildPropDisguise3D(type, color);
+  } else if (type.startsWith('decor_')) {
+    obj = buildDecorLandmark3D(type, color);
   } else if (type === 'sphere') {
     obj = new THREE.Mesh(
       new THREE.SphereGeometry(0.5, 24, 18),
@@ -1262,6 +1344,9 @@ export class ZenRuntime {
         it.mesh.position.y = it.basePos.y + Math.sin(this.elapsed * 3.2) * 0.16;
       } else if (it.def.type === 'goal') {
         it.mesh.rotation.y += dt * 1.1;
+      } else if (it.def.type === 'decor_holo') {
+        it.mesh.rotation.y += dt * 0.9;
+        it.mesh.position.y = it.basePos.y + Math.sin(this.elapsed * 2.1) * 0.18;
       } else if (it.def.type === 'spinner') {
         it.mesh.rotation.y += dt * Number(it.def.props?.speed ?? 1.8);
       }

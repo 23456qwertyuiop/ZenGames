@@ -8,6 +8,7 @@ require_once ZG_ROOT . '/src/ApiController.php';
 require_once ZG_ROOT . '/src/MultiplayerController.php';
 require_once ZG_ROOT . '/src/RankedTracks.php';
 require_once ZG_ROOT . '/src/RankedController.php';
+require_once ZG_ROOT . '/src/FriendController.php';
 require_once ZG_ROOT . '/src/WebController.php';
 require_once ZG_ROOT . '/src/AdminController.php';
 
@@ -219,6 +220,32 @@ try {
     }
     if ($method === 'POST' && $path === '/api/ranked/leave') {
         RankedController::leave();
+    }
+    if ($method === 'POST' && $path === '/api/ranked/party-map') {
+        RankedController::switchPartyMap();
+    }
+
+    // 好友系统与开黑邀请 API
+    if ($method === 'GET' && $path === '/api/friends') {
+        FriendController::overview();
+    }
+    if ($method === 'GET' && $path === '/api/friends/search') {
+        FriendController::search();
+    }
+    if ($method === 'POST' && $path === '/api/friends/request') {
+        FriendController::sendRequest();
+    }
+    if ($method === 'POST' && $path === '/api/friends/respond') {
+        FriendController::respondRequest();
+    }
+    if ($method === 'POST' && $path === '/api/friends/remove') {
+        FriendController::removeFriend();
+    }
+    if ($method === 'POST' && $path === '/api/friends/invite') {
+        FriendController::inviteToMatch();
+    }
+    if ($method === 'POST' && $path === '/api/friends/invite/respond') {
+        FriendController::respondInvite();
     }
 
     if (str_starts_with($path, '/api/')) {

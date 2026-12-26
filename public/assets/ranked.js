@@ -30,6 +30,18 @@ if (bootEl) {
   const deskCatchBtn = document.getElementById('rk-desk-catch');
   const deskScanBtn = document.getElementById('rk-desk-scan');
 
+  // 好友系统与开黑私密房控件
+  const friendsModal = document.getElementById('rk-friends-modal');
+  const friendsBadge = document.getElementById('rk-friends-badge');
+  const inviteBanner = document.getElementById('rk-invite-banner');
+  const inviteMsgEl = document.getElementById('rk-invite-msg');
+  const partyMapsEl = document.getElementById('rk-party-maps');
+  const partyInviteBox = document.getElementById('rk-party-invite-box');
+  const partyInviteList = document.getElementById('rk-party-invite-list');
+  const partyCopyBtn = document.getElementById('rk-party-copy-link');
+  const partyStartHumanBtn = document.getElementById('rk-party-start-human');
+  const partyStartAiBtn = document.getElementById('rk-party-start-ai');
+
   const isAppEmbed = navigator.userAgent.includes('ZenGamesApp') || document.body.classList.contains('zg-embed');
   const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
   const isMobileLike = isAppEmbed || isTouch || window.innerWidth <= 920 || window.innerHeight <= 520;
@@ -39,7 +51,10 @@ if (bootEl) {
   let matchCode = '';
   let selfKey = '';
   let selfRole = 'hider';
+  let currentTrackId = '';
   let currentTrackMeta = null;
+  let isPrivateParty = false;
+  let partyHostKey = '';
   let syncTimer = 0;
   let syncInFlight = false;
   let lastStatus = '';
@@ -53,6 +68,8 @@ if (bootEl) {
   let autoFsDone = false;
   let spectateKey = null;
   let latestPlayers = [];
+  let cachedFriends = [];
+  let activeInvite = null;
 
   function notifyFlutterBridge(payload) {
     try {
@@ -127,6 +144,238 @@ if (bootEl) {
         }
       }
     } catch (_) {}
+  }
+
+  // ---------- 好友系统与实时开黑邀请轮询 ----------
+  async function refreshFriends() {
+    if (!boot.authenticated) return;
+    try {
+      const res = await fetch('/api/friends');
+      const data = await res.json();
+      if (!data.ok || !data.authenticated) return;
+      cachedFriends = Array.isArray(data.friends) ? data.friends : [];
+      const reqs = Array.isArray(data.incoming_requests) ? data.incoming_requests : [];
+      const invs = Array.isArray(data.pending_invites) ? data.pending_invites : [];
+
+      const badgeCount = reqs.length + invs.length;
+      if (friendsBadge) {
+        friendsBadge.hidden = badgeCount === 0;
+        friendsBadge.textContent = String(badgeCount);
+      }
+
+      // 展示最新一条开黑邀请横幅（仅在大厅且未进局时显示）
+      if (!matchCode && invs.length > 0) {
+        activeInvite = invs[0];
+        if (inviteMsgEl) {
+          inviteMsgEl.textContent = `${activeInvite.from_name} 邀请你玩躲猫猫（${activeInvite.track_name || '好友房'}）`;
+        }
+        if (inviteBanner) inviteBanner.hidden = false;
+      } else {
+        activeInvite = null;
+        if (inviteBanner) inviteBanner.hidden = true;
+      }
+
+      renderFriendsList();
+      renderFriendRequests(reqs);
+      renderPartyInviteRow();
+    } catch (_) {}
+  }
+
+  function renderFriendsList() {
+    const root = document.getElementById('rk-fr-list');
+    if (!root) return;
+    root.innerHTML = '';
+    if (cachedFriends.length === 0) {
+      root.innerHTML = '<div class="empty-inline">暂无好友，切到「添加 / 申请」查找好友</div>';
+      return;
+    }
+    cachedFriends.forEach((f) => {
+      const row = document.createElement('div');
+      row.className = 'rk-fr-row';
+      const dot = document.createElement('span');
+      dot.className = 'rk-online-dot' + (f.online ? ' is-on' : '');
+      const av = document.createElement('span');
+      av.className = 'mp-av-dot';
+      av.style.backgroundColor = f.torso_color || '#1873d3';
+      const nm = document.createElement('span');
+      nm.className = 'lb-name';
+      nm.textContent = f.display_name;
+      const tier = document.createElement('span');
+      tier.className = 'rk-mini-tier';
+      tier.style.backgroundColor = f.tier?.color || '#1873d3';
+      tier.textContent = f.tier?.label || '青铜';
+
+      const acts = document.createElement('div');
+      acts.className = 'rk-fr-acts';
+      if (f.waiting_room && !matchCode) {
+        const jBtn = document.createElement('button');
+        jBtn.type = 'button';
+        jBtn.className = 'btn btn-primary btn-xs';
+        jBtn.textContent = '加入房间';
+        jBtn.addEventListener('click', () => {
+          if (friendsModal) friendsModal.hidden = true;
+          enterQueue({ invite_code: f.waiting_room.match_code });
+        });
+        acts.appendChild(jBtn);
+      } else if (matchCode && isPrivateParty && lastStatus === 'waiting') {
+        const invBtn = document.createElement('button');
+        invBtn.type = 'button';
+        invBtn.className = 'btn btn-primary btn-xs';
+        invBtn.textContent = '邀请';
+        invBtn.addEventListener('click', async () => {
+          const r = await apiPost('/api/friends/invite', { to_user_id: f.user_id, match_code: matchCode });
+          window.ZenGamesUI?.toast(r.ok ? (r.message || '已发送邀请') : (r.error || '邀请失败'), !r.ok);
+        });
+        acts.appendChild(invBtn);
+      } else if (!matchCode) {
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'btn btn-tonal btn-xs';
+        playBtn.textContent = '邀开黑';
+        playBtn.addEventListener('click', async () => {
+          if (friendsModal) friendsModal.hidden = true;
+          const ok = await enterQueue({ party_create: true });
+          if (ok && matchCode) {
+            const r = await apiPost('/api/friends/invite', { to_user_id: f.user_id, match_code: matchCode });
+            window.ZenGamesUI?.toast(r.ok ? `已建房并邀请 ${f.display_name}` : (r.error || '邀请失败'), !r.ok);
+          }
+        });
+        acts.appendChild(playBtn);
+      }
+
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'btn btn-quiet-danger btn-xs';
+      rmBtn.textContent = '移除';
+      rmBtn.addEventListener('click', async () => {
+        const r = await apiPost('/api/friends/remove', { friend_user_id: f.user_id });
+        if (r.ok) {
+          window.ZenGamesUI?.toast('已移除好友');
+          refreshFriends();
+        }
+      });
+      acts.appendChild(rmBtn);
+
+      row.append(dot, av, nm, tier, acts);
+      root.appendChild(row);
+    });
+  }
+
+  function renderFriendRequests(reqs) {
+    const wrap = document.getElementById('rk-fr-requests-wrap');
+    const root = document.getElementById('rk-fr-requests');
+    if (!wrap || !root) return;
+    wrap.hidden = reqs.length === 0;
+    root.innerHTML = '';
+    reqs.forEach((rq) => {
+      const row = document.createElement('div');
+      row.className = 'rk-fr-row';
+      const av = document.createElement('span');
+      av.className = 'mp-av-dot';
+      av.style.backgroundColor = rq.torso_color || '#1873d3';
+      const nm = document.createElement('span');
+      nm.className = 'lb-name';
+      nm.textContent = rq.display_name;
+      const acts = document.createElement('div');
+      acts.className = 'rk-fr-acts';
+      const okBtn = document.createElement('button');
+      okBtn.type = 'button';
+      okBtn.className = 'btn btn-primary btn-xs';
+      okBtn.textContent = '同意';
+      okBtn.addEventListener('click', async () => {
+        const r = await apiPost('/api/friends/respond', { request_id: rq.request_id, action: 'accept' });
+        window.ZenGamesUI?.toast(r.message || '已通过', !r.ok);
+        refreshFriends();
+      });
+      const noBtn = document.createElement('button');
+      noBtn.type = 'button';
+      noBtn.className = 'btn btn-tonal btn-xs';
+      noBtn.textContent = '忽略';
+      noBtn.addEventListener('click', async () => {
+        await apiPost('/api/friends/respond', { request_id: rq.request_id, action: 'decline' });
+        refreshFriends();
+      });
+      acts.append(okBtn, noBtn);
+      row.append(av, nm, acts);
+      root.appendChild(row);
+    });
+  }
+
+  async function runFriendSearch(q = '') {
+    const root = document.getElementById('rk-fr-search-results');
+    if (!root || !boot.authenticated) return;
+    try {
+      const res = await fetch('/api/friends/search?q=' + encodeURIComponent(q));
+      const data = await res.json();
+      if (!data.ok) return;
+      root.innerHTML = '';
+      if (!data.items || data.items.length === 0) {
+        root.innerHTML = '<div class="empty-inline">未找到匹配玩家</div>';
+        return;
+      }
+      data.items.forEach((u) => {
+        const row = document.createElement('div');
+        row.className = 'rk-fr-row';
+        const dot = document.createElement('span');
+        dot.className = 'rk-online-dot' + (u.online ? ' is-on' : '');
+        const av = document.createElement('span');
+        av.className = 'mp-av-dot';
+        av.style.backgroundColor = u.torso_color || '#1873d3';
+        const nm = document.createElement('span');
+        nm.className = 'lb-name';
+        nm.textContent = u.display_name;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-xs ' + (u.relation === 'none' ? 'btn-primary' : 'btn-tonal');
+        if (u.relation === 'friend') {
+          btn.textContent = '已是好友';
+          btn.disabled = true;
+        } else if (u.relation === 'pending_out') {
+          btn.textContent = '已申请';
+          btn.disabled = true;
+        } else {
+          btn.textContent = u.relation === 'pending_in' ? '通过申请' : '加好友';
+          btn.addEventListener('click', async () => {
+            const r = await apiPost('/api/friends/request', { target_user_id: u.user_id });
+            window.ZenGamesUI?.toast(r.ok ? (r.message || '已发送') : (r.error || '失败'), !r.ok);
+            runFriendSearch(q);
+            refreshFriends();
+          });
+        }
+        row.append(dot, av, nm, btn);
+        root.appendChild(row);
+      });
+    } catch (_) {}
+  }
+
+  function renderPartyInviteRow() {
+    if (!partyInviteBox || !partyInviteList) return;
+    if (!isPrivateParty || lastStatus !== 'waiting' || !boot.authenticated) {
+      partyInviteBox.hidden = true;
+      return;
+    }
+    partyInviteBox.hidden = false;
+    partyInviteList.innerHTML = '';
+    if (cachedFriends.length === 0) {
+      partyInviteList.innerHTML = '<span class="muted-inline">可复制邀请链接发给好友，或先在大厅添加好友</span>';
+      return;
+    }
+    const inRoomIds = new Set(latestPlayers.map((p) => p.user_id).filter(Boolean));
+    cachedFriends.slice(0, 8).forEach((f) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'rk-party-fr-chip';
+      const joined = inRoomIds.has(f.user_id);
+      chip.disabled = joined;
+      chip.textContent = joined ? `${f.display_name}（已入房）` : `${f.online ? '● ' : ''}邀请 ${f.display_name}`;
+      if (!joined) {
+        chip.addEventListener('click', async () => {
+          const r = await apiPost('/api/friends/invite', { to_user_id: f.user_id, match_code: matchCode });
+          window.ZenGamesUI?.toast(r.ok ? `已邀请 ${f.display_name}` : (r.error || '邀请失败'), !r.ok);
+        });
+      }
+      partyInviteList.appendChild(chip);
+    });
   }
 
   // ---------- 躲猫猫技能与阵营操作 ----------
@@ -251,6 +500,32 @@ if (bootEl) {
     }
   }
 
+  function mountArenaScene(sceneData, trackMeta) {
+    currentTrackId = trackMeta?.id || '';
+    currentTrackMeta = trackMeta || null;
+    const trName = document.getElementById('rk-arena-track');
+    if (trName && trackMeta?.name) trName.textContent = trackMeta.name;
+    if (runtime) runtime.destroy();
+    runtime = new ZenRuntime(canvasHost, {
+      slug: '',
+      csrf,
+      engineMode: '3d',
+      scene: sceneData,
+      playerAvatar: boot.playerAvatar,
+      playerName: boot.playerName,
+      lockStart: true,
+    }, {
+      onPrimaryAction() {
+        if (selfRole === 'seeker' && lastStatus === 'seeking') {
+          doSeekerCatch();
+        }
+      },
+      onLockChanged() {
+        syncLockButtonLabels();
+      },
+    });
+  }
+
   function stopArena(leaveServer = true) {
     if (syncTimer) {
       window.clearInterval(syncTimer);
@@ -265,6 +540,8 @@ if (bootEl) {
     }
     if (pseudoFs || document.fullscreenElement || isAppEmbed) exitFs();
     matchCode = '';
+    isPrivateParty = false;
+    partyHostKey = '';
     lastStatus = '';
     lastEventMs = 0;
     roleSpawnApplied = false;
@@ -282,17 +559,19 @@ if (bootEl) {
     if (lobbyShell) lobbyShell.hidden = false;
     mountShowcase();
     refreshOverview();
+    refreshFriends();
   }
 
-  async function enterQueue() {
-    const res = await apiPost('/api/ranked/queue', {});
+  async function enterQueue(opts = {}) {
+    const res = await apiPost('/api/ranked/queue', opts);
     if (!res.ok) {
       window.ZenGamesUI?.toast(res.error || '进入失败', true);
-      return;
+      return false;
     }
     matchCode = res.state.match_code;
     selfKey = res.self_key;
-    currentTrackMeta = res.track;
+    isPrivateParty = !!res.state.is_private;
+    partyHostKey = res.state.host_key || '';
     selfRole = 'hider';
     roleSpawnApplied = false;
     caughtLocal = false;
@@ -303,44 +582,25 @@ if (bootEl) {
     lastStatus = '';
 
     unmountShowcase();
+    if (inviteBanner) inviteBanner.hidden = true;
     if (lobbyShell) lobbyShell.hidden = true;
     if (arenaShell) arenaShell.hidden = false;
     if (resultOverlay) resultOverlay.hidden = true;
     if (blindOverlay) blindOverlay.hidden = true;
     if (specBar) specBar.hidden = true;
 
-    const trName = document.getElementById('rk-arena-track');
-    if (trName) trName.textContent = res.track.name;
+    mountArenaScene(res.scene, res.track);
 
-    if (runtime) runtime.destroy();
-    runtime = new ZenRuntime(canvasHost, {
-      slug: '',
-      csrf,
-      engineMode: '3d',
-      scene: res.scene,
-      playerAvatar: boot.playerAvatar,
-      playerName: boot.playerName,
-      lockStart: true,
-    }, {
-      onPrimaryAction() {
-        if (selfRole === 'seeker' && lastStatus === 'seeking') {
-          doSeekerCatch();
-        }
-      },
-      onLockChanged() {
-        syncLockButtonLabels();
-      },
-    });
-
-    // Flutter App 与手机端进入竞技场自动沉浸全屏
     if (isAppEmbed) {
       autoFsDone = true;
       enterFs();
     }
 
     applyState(res.state);
+    if (isPrivateParty) refreshFriends();
     if (syncTimer) window.clearInterval(syncTimer);
     syncTimer = window.setInterval(syncTick, 75);
+    return true;
   }
 
   async function syncTick() {
@@ -350,6 +610,7 @@ if (bootEl) {
       const st = runtime.getLocalPlayerState();
       const res = await apiPost('/api/ranked/sync', {
         match_code: matchCode,
+        client_track_id: currentTrackId,
         x: st.x,
         y: st.y,
         z: st.z,
@@ -363,6 +624,10 @@ if (bootEl) {
         attack_seq: attackSeq,
       });
       if (res.ok && res.state) {
+        if (res.state.scene_if_changed && res.state.track_id !== currentTrackId) {
+          const tMeta = (boot.tracks && boot.tracks[res.state.track_id]) || { id: res.state.track_id, name: res.state.track_name };
+          mountArenaScene(res.state.scene_if_changed, tMeta);
+        }
         applyState(res.state);
       }
     } catch (_) {
@@ -375,6 +640,8 @@ if (bootEl) {
     if (!runtime) return;
     const players = state.players || [];
     latestPlayers = players;
+    isPrivateParty = !!state.is_private;
+    partyHostKey = state.host_key || partyHostKey;
 
     const me = players.find((p) => p.player_key === selfKey);
     if (me && me.role) {
@@ -382,21 +649,20 @@ if (bootEl) {
       runtime.setPropRole(selfRole);
     }
 
-    // 阵营揭晓瞬间将本地角色传送至对应阵营起点（猎人南门出发台 / 躲藏者中心广场）
     if (!roleSpawnApplied && me && (state.status === 'hiding' || state.status === 'seeking')) {
       roleSpawnApplied = true;
       if (selfRole === 'seeker') {
-        runtime.setSpawnOffset(0, 0.5, 20.5);
+        runtime.setSpawnOffset(0, 0.5, 21.0);
       } else {
         const idx = me.slot_idx || 0;
         const offs = [-3.6, -1.2, 1.2, 3.6, 0.0];
-        runtime.setSpawnOffset(offs[idx % offs.length], 0.5, 3.5);
+        const zBase = currentTrackId === 'magic_garden' ? 6.5 : 5.5;
+        runtime.setSpawnOffset(offs[idx % offs.length], 0.5, zBase);
       }
     }
 
     runtime.syncRemotePlayers(players, selfKey, state.status === 'finished');
 
-    // 播报最新全局战斗事件
     if (state.last_event && state.last_event.at_ms > lastEventMs) {
       lastEventMs = state.last_event.at_ms;
       if (state.last_event.text) {
@@ -404,7 +670,6 @@ if (bootEl) {
       }
     }
 
-    // 检测本地躲藏者是否刚被猎人抓获 -> 切换自由观战视角
     if (me && me.caught && !caughtLocal && state.status !== 'finished') {
       caughtLocal = true;
       runtime.setPropCaught(true);
@@ -414,7 +679,6 @@ if (bootEl) {
       window.ZenGamesUI?.toast('你已被猎人识破抓获，进入自由观战');
     }
 
-    // 猎人移速加成 & 打错假道具减速惩罚
     if (selfRole === 'seeker') {
       const stunned = (state.seeker_stun_left_ms || 0) > 0;
       runtime.setSpeedScale(stunned ? 0.38 : 1.14);
@@ -422,20 +686,21 @@ if (bootEl) {
       runtime.setSpeedScale(1.0);
     }
 
-    // 顶部 HUD 更新
     const roleBadge = document.getElementById('rk-role-badge');
     const hudRole = document.getElementById('rk-hud-role');
     const hudAlive = document.getElementById('rk-hud-alive');
     const hudTimer = document.getElementById('rk-hud-timer');
     if (roleBadge) {
-      roleBadge.textContent = state.status === 'waiting' ? '躲猫猫' : (selfRole === 'seeker' ? '猎人' : '躲藏者');
+      roleBadge.textContent = state.status === 'waiting'
+        ? (isPrivateParty ? '好友房' : '躲猫猫')
+        : (selfRole === 'seeker' ? '猎人' : '躲藏者');
     }
     if (hudAlive) {
       hudAlive.textContent = `${state.alive_hiders ?? 4}/${state.total_hiders ?? 4}`;
     }
     if (hudRole) {
       if (state.status === 'waiting') {
-        hudRole.textContent = '集结';
+        hudRole.textContent = isPrivateParty ? '好友集结' : '集结';
       } else if (selfRole === 'seeker') {
         const hp = Math.max(0, Number(state.seeker_hp ?? 5));
         const maxHp = Math.max(1, Number(state.seeker_max_hp ?? 5));
@@ -450,7 +715,6 @@ if (bootEl) {
       }
     }
 
-    // 更新扫描按钮冷却字样
     const scanLeft = Math.max(0, Math.ceil((scanCooldownUntil - performance.now()) / 1000));
     if (scanBtn) {
       scanBtn.textContent = scanLeft > 0 ? `${scanLeft}s` : '扫描';
@@ -471,11 +735,32 @@ if (bootEl) {
 
       const wt = document.getElementById('rk-wait-title');
       const ws = document.getElementById('rk-wait-sec');
-      if (wt) wt.textContent = `${players.length} / ${state.max_players}`;
+      const isHost = isPrivateParty && (!partyHostKey || partyHostKey === selfKey);
+      if (wt) wt.textContent = isPrivateParty ? `好友开黑 · ${players.length} / ${state.max_players}` : `${players.length} / ${state.max_players}`;
       if (ws) {
-        const left = state.auto_start_left_ms !== null ? Math.max(1, Math.ceil(state.auto_start_left_ms / 1000)) : 5;
-        ws.textContent = `${left}s`;
+        if (isPrivateParty) {
+          ws.textContent = state.track_name || '好友房';
+        } else {
+          const left = state.auto_start_left_ms !== null ? Math.max(1, Math.ceil(state.auto_start_left_ms / 1000)) : 5;
+          ws.textContent = `${left}s`;
+        }
       }
+
+      // 好友房专属选图与开赛按钮显隐
+      if (partyMapsEl) {
+        partyMapsEl.hidden = !isPrivateParty;
+        partyMapsEl.querySelectorAll('[data-party-map]').forEach((b) => {
+          const tid = b.getAttribute('data-party-map');
+          b.classList.toggle('is-active', tid === state.track_id);
+          b.disabled = !isHost;
+        });
+      }
+      if (partyCopyBtn) partyCopyBtn.hidden = !isPrivateParty;
+      if (partyStartHumanBtn) {
+        partyStartHumanBtn.hidden = !isHost;
+        partyStartHumanBtn.disabled = players.length < 2;
+      }
+      if (partyStartAiBtn) partyStartAiBtn.hidden = !isHost;
 
       const slots = document.getElementById('rk-slots-grid');
       if (slots) {
@@ -489,7 +774,7 @@ if (bootEl) {
             dot.className = 'mp-av-dot';
             dot.style.backgroundColor = (p.avatar && p.avatar.torsoColor) || '#1873d3';
             const nm = document.createElement('span');
-            nm.textContent = p.display_name;
+            nm.textContent = p.display_name + (isPrivateParty && p.player_key === partyHostKey ? ' ★' : '');
             card.append(dot, nm);
           } else {
             card.textContent = '—';
@@ -497,6 +782,7 @@ if (bootEl) {
           slots.appendChild(card);
         }
       }
+      renderPartyInviteRow();
       if (hudTimer) hudTimer.textContent = '--';
     } else if (state.status === 'hiding') {
       runtime.syncWorldClock((state.match_elapsed_ms || 0) / 1000);
@@ -594,7 +880,7 @@ if (bootEl) {
     lastStatus = state.status;
   }
 
-  // ---------- 双模式全屏 + Flutter ZenAppBridge 原生全屏联动 ----------
+  // ---------- 双模式全屏 + Flutter ZenAppBridge ----------
   const fsBtn = document.getElementById('rk-fs-btn');
   const exitFsBtn = document.getElementById('rk-hud-exit-fs');
   const hudCamBtn = document.getElementById('rk-hud-cam');
@@ -643,7 +929,99 @@ if (bootEl) {
   document.getElementById('rk-cam-btn')?.addEventListener('click', cycleCam);
   hudCamBtn?.addEventListener('click', cycleCam);
 
-  // ---------- 键盘快捷键 + 观战切换 ----------
+  // ---------- 好友弹窗、开黑建房、选图与邀请交互绑定 ----------
+  document.getElementById('rk-queue-btn')?.addEventListener('click', () => enterQueue({}));
+  document.getElementById('rk-party-btn')?.addEventListener('click', () => enterQueue({ party_create: true }));
+  document.getElementById('rk-friends-btn')?.addEventListener('click', () => {
+    if (friendsModal) friendsModal.hidden = false;
+    refreshFriends();
+  });
+  document.getElementById('rk-friends-close')?.addEventListener('click', () => {
+    if (friendsModal) friendsModal.hidden = true;
+  });
+  friendsModal?.addEventListener('click', (e) => {
+    if (e.target === friendsModal) friendsModal.hidden = true;
+  });
+
+  const frTabListBtn = document.getElementById('rk-fr-tab-btn-list');
+  const frTabAddBtn = document.getElementById('rk-fr-tab-btn-add');
+  const frPaneList = document.getElementById('rk-fr-pane-list');
+  const frPaneAdd = document.getElementById('rk-fr-pane-add');
+  frTabListBtn?.addEventListener('click', () => {
+    frTabListBtn.classList.add('is-active');
+    frTabAddBtn?.classList.remove('is-active');
+    if (frPaneList) frPaneList.hidden = false;
+    if (frPaneAdd) frPaneAdd.hidden = true;
+    refreshFriends();
+  });
+  frTabAddBtn?.addEventListener('click', () => {
+    frTabAddBtn.classList.add('is-active');
+    frTabListBtn?.classList.remove('is-active');
+    if (frPaneList) frPaneList.hidden = true;
+    if (frPaneAdd) frPaneAdd.hidden = false;
+    runFriendSearch(document.getElementById('rk-fr-search-input')?.value || '');
+  });
+  document.getElementById('rk-fr-search-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    runFriendSearch(document.getElementById('rk-fr-search-input')?.value || '');
+  });
+
+  document.getElementById('rk-invite-accept')?.addEventListener('click', async () => {
+    if (!activeInvite) return;
+    const inv = activeInvite;
+    await apiPost('/api/friends/invite/respond', { invite_id: inv.invite_id, action: 'accept' });
+    if (inviteBanner) inviteBanner.hidden = true;
+    enterQueue({ invite_code: inv.match_code });
+  });
+  document.getElementById('rk-invite-decline')?.addEventListener('click', async () => {
+    if (!activeInvite) return;
+    const inv = activeInvite;
+    await apiPost('/api/friends/invite/respond', { invite_id: inv.invite_id, action: 'decline' });
+    activeInvite = null;
+    if (inviteBanner) inviteBanner.hidden = true;
+  });
+
+  partyMapsEl?.querySelectorAll('[data-party-map]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const tid = btn.getAttribute('data-party-map');
+      if (!tid || !matchCode) return;
+      const r = await apiPost('/api/ranked/party-map', { match_code: matchCode, track_id: tid });
+      if (!r.ok) {
+        window.ZenGamesUI?.toast(r.error || '切图失败', true);
+        return;
+      }
+      mountArenaScene(r.scene, r.track);
+      applyState(r.state);
+      window.ZenGamesUI?.toast(`已切换地图：${r.track.name}`);
+    });
+  });
+
+  partyCopyBtn?.addEventListener('click', async () => {
+    if (!matchCode) return;
+    const link = `${boot.siteUrl || window.location.origin}/?invite=${encodeURIComponent(matchCode)}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      window.ZenGamesUI?.toast('已复制好友邀请链接，发给好友点开即可直连入房');
+    } catch (_) {
+      window.ZenGamesUI?.toast(link);
+    }
+  });
+
+  partyStartHumanBtn?.addEventListener('click', async () => {
+    if (!matchCode) return;
+    const r = await apiPost('/api/ranked/start', { match_code: matchCode, fill_bots: false });
+    if (!r.ok) window.ZenGamesUI?.toast(r.error || '无法开赛', true);
+    else syncTick();
+  });
+
+  partyStartAiBtn?.addEventListener('click', async () => {
+    if (!matchCode) return;
+    const r = await apiPost('/api/ranked/start', { match_code: matchCode, fill_bots: true });
+    if (!r.ok) window.ZenGamesUI?.toast(r.error || '无法开赛', true);
+    else syncTick();
+  });
+
+  // ---------- 键盘快捷键 + 观战切换 + 触控按钮 ----------
   document.getElementById('rk-spec-prev')?.addEventListener('click', () => updateSpectate(-1));
   document.getElementById('rk-spec-next')?.addEventListener('click', () => updateSpectate(1));
   morphBtn?.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); doHiderMorph(); });
@@ -671,7 +1049,6 @@ if (bootEl) {
     }
   });
 
-  // ---------- 360° 虚拟摇杆 + 跳跃按键（自适应手机横屏尺寸） ----------
   if (touchRoot) {
     document.getElementById('rk-touch-btn')?.addEventListener('click', () => {
       if (!caughtLocal) touchRoot.hidden = !touchRoot.hidden;
@@ -723,12 +1100,30 @@ if (bootEl) {
     });
   }
 
-  document.getElementById('rk-queue-btn')?.addEventListener('click', () => enterQueue());
   document.getElementById('rk-lb-refresh')?.addEventListener('click', refreshOverview);
   document.getElementById('rk-cancel-queue-btn')?.addEventListener('click', () => stopArena(true));
   document.getElementById('rk-exit-btn')?.addEventListener('click', () => stopArena(true));
-  document.getElementById('rk-rematch-btn')?.addEventListener('click', () => { stopArena(false); enterQueue(); });
+  document.getElementById('rk-rematch-btn')?.addEventListener('click', () => {
+    const wasPriv = isPrivateParty;
+    stopArena(false);
+    enterQueue(wasPriv ? { party_create: true } : {});
+  });
   document.getElementById('rk-back-lobby-btn')?.addEventListener('click', () => stopArena(false));
+
+  // 启动好友状态轮询 & 处理 ?invite=<CODE> 直连入房
+  if (boot.authenticated) {
+    refreshFriends();
+    window.setInterval(() => {
+      if (!document.hidden && (!matchCode || (isPrivateParty && lastStatus === 'waiting'))) {
+        refreshFriends();
+      }
+    }, 6000);
+  }
+  if (boot.inviteCode) {
+    const cleanUrl = window.location.pathname + (isAppEmbed ? '?embed=1' : '');
+    try { window.history.replaceState({}, '', cleanUrl); } catch (_) {}
+    enterQueue({ invite_code: boot.inviteCode });
+  }
 
   window.addEventListener('pagehide', () => {
     if (matchCode) {

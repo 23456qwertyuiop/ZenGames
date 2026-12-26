@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
     avatar_json TEXT NOT NULL DEFAULT '{}',
     bio TEXT NOT NULL DEFAULT '',
     is_banned INTEGER NOT NULL DEFAULT 0,
+    last_active_ms INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     last_login_at TEXT NOT NULL
@@ -207,6 +208,8 @@ CREATE TABLE IF NOT EXISTS ranked_matches (
     season_id INTEGER NOT NULL REFERENCES ranked_seasons(id) ON DELETE CASCADE,
     track_id TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'waiting',
+    is_private INTEGER NOT NULL DEFAULT 0,
+    host_key TEXT NOT NULL DEFAULT '',
     max_players INTEGER NOT NULL DEFAULT 5,
     min_players INTEGER NOT NULL DEFAULT 2,
     countdown_at_ms INTEGER NOT NULL DEFAULT 0,
@@ -240,3 +243,29 @@ CREATE TABLE IF NOT EXISTS ranked_match_players (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ranked_mp_match ON ranked_match_players(match_id, finish_rank ASC, progress DESC);
+
+CREATE TABLE IF NOT EXISTS friendships (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    addressee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (requester_id, addressee_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_friendships_req ON friendships(requester_id, status);
+CREATE INDEX IF NOT EXISTS idx_friendships_addr ON friendships(addressee_id, status);
+
+CREATE TABLE IF NOT EXISTS friend_invites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    to_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    match_code TEXT NOT NULL,
+    track_name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at_ms INTEGER NOT NULL,
+    expires_at_ms INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_friend_invites_to ON friend_invites(to_user_id, status, expires_at_ms);

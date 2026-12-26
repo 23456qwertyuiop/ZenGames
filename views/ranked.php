@@ -13,6 +13,18 @@ $pts = $profile ? (int) $profile['points'] : 1000;
 $nextPts = $tier['next'] ?? null;
 ?>
 <section class="ranked-page" data-testid="ranked-page">
+  <!-- 实时好友开黑邀请横幅 -->
+  <div class="rk-invite-banner" id="rk-invite-banner" hidden data-testid="friend-invite-banner">
+    <div class="rk-invite-text">
+      <span class="live-dot"></span>
+      <strong id="rk-invite-msg">好友邀请你加入躲猫猫</strong>
+    </div>
+    <div class="rk-invite-actions">
+      <button type="button" class="btn btn-primary btn-xs" id="rk-invite-accept">加入</button>
+      <button type="button" class="btn btn-tonal btn-xs" id="rk-invite-decline">忽略</button>
+    </div>
+  </div>
+
   <!-- 大厅与赛季榜视图 -->
   <div id="rk-lobby-shell" class="rk-lobby-shell">
     <div class="rk-season-bar">
@@ -61,11 +73,18 @@ $nextPts = $tier['next'] ?? null;
           <button type="button" class="btn btn-primary rk-play-btn" id="rk-queue-btn" data-testid="ranked-queue-btn">
             <?= zg_icon('play', 18) ?><span>开始躲猫猫</span>
           </button>
+          <button type="button" class="btn btn-tonal rk-sub-btn" id="rk-party-btn" data-testid="party-create-btn">
+            <?= zg_icon('plus', 16) ?><span>好友开黑</span>
+          </button>
+          <button type="button" class="btn btn-outline rk-sub-btn" id="rk-friends-btn" data-testid="friends-open-btn">
+            <?= zg_icon('user', 16) ?><span>好友</span>
+            <span class="rk-badge-dot" id="rk-friends-badge" hidden>0</span>
+          </button>
         </div>
 
         <?php if ($user === null): ?>
           <div class="rk-login-bar">
-            <a class="btn btn-outline btn-sm" href="/auth/start?next=%2Franked">登录以记录赛季段位与排行</a>
+            <a class="btn btn-outline btn-sm" href="/auth/start?next=%2Franked">登录以添加好友与记录赛季段位</a>
           </div>
         <?php endif; ?>
       </div>
@@ -91,6 +110,46 @@ $nextPts = $tier['next'] ?? null;
           <?php endif; ?>
         </div>
       </aside>
+    </div>
+  </div>
+
+  <!-- 好友系统弹窗 -->
+  <div class="rk-global-modal" id="rk-friends-modal" hidden data-testid="friends-modal">
+    <div class="rk-modal-card rk-friends-card">
+      <div class="rk-modal-head">
+        <strong>好友联机</strong>
+        <button type="button" class="btn btn-tonal btn-xs" id="rk-friends-close">关闭</button>
+      </div>
+
+      <?php if ($user === null): ?>
+        <div class="empty-card">
+          <div class="empty-title">登录后即可添加好友、查看在线状态并邀请开黑</div>
+          <div class="empty-actions">
+            <a class="btn btn-primary btn-sm" href="/auth/start?next=%2Franked">立即登录</a>
+          </div>
+        </div>
+      <?php else: ?>
+        <div class="rk-fr-tabs">
+          <button type="button" class="chip is-active" id="rk-fr-tab-btn-list">好友列表</button>
+          <button type="button" class="chip" id="rk-fr-tab-btn-add">添加 / 申请</button>
+        </div>
+
+        <div id="rk-fr-pane-list" class="rk-fr-pane">
+          <div id="rk-fr-list" class="rk-fr-list" data-testid="friends-list"></div>
+        </div>
+
+        <div id="rk-fr-pane-add" class="rk-fr-pane" hidden>
+          <div id="rk-fr-requests-wrap" hidden>
+            <div class="rk-fr-sec-title">待确认申请</div>
+            <div id="rk-fr-requests" class="rk-fr-list"></div>
+          </div>
+          <form id="rk-fr-search-form" class="rk-fr-search-row">
+            <input type="search" id="rk-fr-search-input" placeholder="输入昵称或 ID 查找玩家" aria-label="查找玩家">
+            <button type="submit" class="btn btn-primary btn-sm">查找</button>
+          </form>
+          <div id="rk-fr-search-results" class="rk-fr-list"></div>
+        </div>
+      <?php endif; ?>
     </div>
   </div>
 
@@ -131,16 +190,33 @@ $nextPts = $tier['next'] ?? null;
         </div>
       </div>
 
-      <!-- 5秒集结浮层 -->
+      <!-- 集结与好友私密房浮层 -->
       <div class="rk-overlay" id="rk-wait-overlay" hidden>
         <div class="rk-modal-card">
           <div class="rk-modal-head">
             <strong id="rk-wait-title">1 / 5</strong>
             <span class="badge badge-mode" id="rk-wait-sec">5s</span>
           </div>
+
+          <!-- 好友房专属选图区（公开局自动隐藏） -->
+          <div class="rk-party-maps" id="rk-party-maps" hidden>
+            <?php foreach ($tracks as $tr): ?>
+              <button type="button" class="chip" data-party-map="<?= e($tr['id']) ?>"><?= e($tr['name']) ?></button>
+            <?php endforeach; ?>
+          </div>
+
           <div class="rk-slots-grid" id="rk-slots-grid"></div>
+
+          <!-- 好友房内快捷邀请在线好友区 -->
+          <div class="rk-party-invite-box" id="rk-party-invite-box" hidden>
+            <div class="rk-party-invite-list" id="rk-party-invite-list"></div>
+          </div>
+
           <div class="rk-modal-actions">
-            <button type="button" class="btn btn-quiet-danger btn-sm" id="rk-cancel-queue-btn">取消</button>
+            <button type="button" class="btn btn-outline btn-sm" id="rk-party-copy-link" hidden>复制邀请链接</button>
+            <button type="button" class="btn btn-primary btn-sm" id="rk-party-start-human" hidden>好友开赛</button>
+            <button type="button" class="btn btn-tonal btn-sm" id="rk-party-start-ai" hidden>补 AI 开赛</button>
+            <button type="button" class="btn btn-quiet-danger btn-sm" id="rk-cancel-queue-btn">退出</button>
           </div>
         </div>
       </div>
