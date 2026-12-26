@@ -24,9 +24,9 @@ $extraScripts = $extraScripts ?? [];
   <title><?= e($pageTitle) ?></title>
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="/assets/app.css?v=6">
+  <link rel="stylesheet" href="/assets/app.css?v=7">
 </head>
-<body class="zg-body<?= $fullBleed ? ' zg-fullbleed' : '' ?><?= $embedMode ? ' zg-embed' : '' ?>" data-page="<?= e($nav) ?>">
+<body class="zg-body<?= $fullBleed ? ' zg-fullbleed' : '' ?><?= $embedMode ? ' zg-embed' : '' ?><?= !empty($appBack) ? ' zg-app-back' : '' ?>" data-page="<?= e($nav) ?>">
 <?php if (!$embedMode): ?>
   <header class="topbar">
     <div class="topbar-inner<?= $fullBleed ? ' topbar-wide' : ' container' ?>">
@@ -37,7 +37,7 @@ $extraScripts = $extraScripts ?? [];
 
       <nav class="main-nav" aria-label="主导航">
         <a class="nav-pill<?= $nav === 'ranked' ? ' is-active' : '' ?>" href="/" data-testid="nav-ranked">
-          <?= zg_icon('trophy', 18) ?><span>巅峰赛</span>
+          <?= zg_icon('trophy', 18) ?><span>躲猫猫</span>
         </a>
         <a class="nav-pill<?= $nav === 'arcade' ? ' is-active' : '' ?>" href="/arcade" data-testid="nav-arcade">
           <?= zg_icon('gamepad', 18) ?><span>自制图</span>
@@ -109,7 +109,7 @@ $extraScripts = $extraScripts ?? [];
         <span><?= e(site_name()) ?></span>
       </div>
       <div class="footer-links">
-        <a href="/">巅峰赛</a>
+        <a href="/">躲猫猫</a>
         <a href="/arcade">自制图</a>
         <a href="/studio">创作</a>
         <?php if ($isAdmin): ?><a href="/admin">审核后台</a><?php endif; ?>
@@ -119,7 +119,7 @@ $extraScripts = $extraScripts ?? [];
 
   <nav class="mobile-bottom-nav" aria-label="移动端导航">
     <a class="mb-item<?= $nav === 'ranked' ? ' is-active' : '' ?>" href="/">
-      <?= zg_icon('trophy', 20) ?><span>巅峰赛</span>
+      <?= zg_icon('trophy', 20) ?><span>躲猫猫</span>
     </a>
     <a class="mb-item<?= $nav === 'arcade' ? ' is-active' : '' ?>" href="/arcade">
       <?= zg_icon('gamepad', 20) ?><span>自制图</span>

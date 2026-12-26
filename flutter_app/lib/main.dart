@@ -11,7 +11,7 @@ const String kZenGamesBaseUrl = String.fromEnvironment(
   defaultValue: 'https://zenlc.cn:760',
 );
 
-const String kAppUserAgent = 'Mozilla/5.0 (Mobile; ZenGamesApp/1.0)';
+const String kAppUserAgent = 'Mozilla/5.0 (Mobile; ZenGamesApp/1.1)';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,6 +19,7 @@ Future<void> main() async {
     DeviceOrientation.landscapeLeft,
     DeviceOrientation.landscapeRight,
   ]);
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   runApp(const ZenGamesApp());
 }
 
@@ -54,7 +55,7 @@ class ZenGamesApp extends StatelessWidget {
           color: Colors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
           ),
         ),
       ),
@@ -137,62 +138,227 @@ class LandscapeShell extends StatefulWidget {
 
 class _LandscapeShellState extends State<LandscapeShell> {
   int _index = 0;
+  bool _isFullscreen = false;
+  int _authSyncEpoch = 0;
+
+  final GlobalKey<_EmbeddedWebPageState> _rankedKey =
+      GlobalKey<_EmbeddedWebPageState>();
+  final GlobalKey<_EmbeddedWebPageState> _studioKey =
+      GlobalKey<_EmbeddedWebPageState>();
+  final GlobalKey<_EmbeddedWebPageState> _accountKey =
+      GlobalKey<_EmbeddedWebPageState>();
+
+  void _setFullscreen(bool active) {
+    if (_isFullscreen == active) return;
+    setState(() => _isFullscreen = active);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  void _onAuthChanged(int sourceTab) {
+    setState(() => _authSyncEpoch++);
+    if (sourceTab != 0) _rankedKey.currentState?.reloadRoot();
+    if (sourceTab != 2) _studioKey.currentState?.reloadRoot();
+    if (sourceTab != 3) _accountKey.currentState?.reloadRoot();
+  }
+
+  Future<bool> _handleSystemBack() async {
+    if (_isFullscreen) {
+      final cur = _activeWebState();
+      if (cur != null) {
+        await cur.exitWebFullscreen();
+        _setFullscreen(false);
+        return false;
+      }
+    }
+    final cur = _activeWebState();
+    if (cur != null && await cur.tryGoBack()) {
+      return false;
+    }
+    if (_index != 0) {
+      setState(() => _index = 0);
+      return false;
+    }
+    return true;
+  }
+
+  _EmbeddedWebPageState? _activeWebState() {
+    switch (_index) {
+      case 0:
+        return _rankedKey.currentState;
+      case 2:
+        return _studioKey.currentState;
+      case 3:
+        return _accountKey.currentState;
+      default:
+        return null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    const pages = <Widget>[
-      EmbeddedWebPage(path: '/?embed=1'),
-      StorefrontPage(),
-      EmbeddedWebPage(path: '/studio?embed=1'),
-      EmbeddedWebPage(path: '/account?embed=1'),
+    final size = MediaQuery.sizeOf(context);
+    final isCompactPhone = size.shortestSide < 560 || size.height < 500;
+    final railWidth = isCompactPhone ? 58.0 : 74.0;
+    final logoSize = isCompactPhone ? 30.0 : 38.0;
+
+    final pages = <Widget>[
+      EmbeddedWebPage(
+        key: _rankedKey,
+        path: '/?embed=1',
+        tabIndex: 0,
+        isFullscreen: _isFullscreen,
+        onFullscreenChanged: _setFullscreen,
+        onAuthChanged: () => _onAuthChanged(0),
+      ),
+      StorefrontPage(
+        compact: isCompactPhone,
+        authEpoch: _authSyncEpoch,
+      ),
+      EmbeddedWebPage(
+        key: _studioKey,
+        path: '/studio?embed=1',
+        tabIndex: 2,
+        isFullscreen: _isFullscreen,
+        onFullscreenChanged: _setFullscreen,
+        onAuthChanged: () => _onAuthChanged(2),
+      ),
+      EmbeddedWebPage(
+        key: _accountKey,
+        path: '/account?embed=1',
+        tabIndex: 3,
+        isFullscreen: _isFullscreen,
+        onFullscreenChanged: _setFullscreen,
+        onAuthChanged: () => _onAuthChanged(3),
+      ),
     ];
 
-    return Scaffold(
-      body: SafeArea(
-        child: Row(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final shouldExit = await _handleSystemBack();
+        if (shouldExit) {
+          SystemNavigator.pop();
+        }
+      },
+      child: Scaffold(
+        backgroundColor:
+            _isFullscreen ? const Color(0xFF141C24) : const Color(0xFFF3F8FE),
+        body: Row(
           children: [
-            NavigationRail(
-              minWidth: 68,
-              backgroundColor: const Color(0xFFEBF3FC),
-              selectedIndex: _index,
-              onDestinationSelected: (i) => setState(() => _index = i),
-              labelType: NavigationRailLabelType.all,
-              leading: Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 10),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(11),
-                  child: Image.asset(
-                    'assets/icon/logo.png',
-                    width: 36,
-                    height: 36,
-                    fit: BoxFit.cover,
+            if (!_isFullscreen)
+              Container(
+                color: const Color(0xFFEBF3FC),
+                child: SafeArea(
+                  top: false,
+                  bottom: false,
+                  right: false,
+                  child: NavigationRail(
+                    minWidth: railWidth,
+                    backgroundColor: const Color(0xFFEBF3FC),
+                    selectedIndex: _index,
+                    onDestinationSelected: (i) {
+                      setState(() => _index = i);
+                      if (i == 0) {
+                        _rankedKey.currentState?.refreshOverviewIfLobby();
+                      }
+                    },
+                    labelType: NavigationRailLabelType.all,
+                    selectedLabelTextStyle: TextStyle(
+                      fontSize: isCompactPhone ? 10 : 12,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF002E5E),
+                    ),
+                    unselectedLabelTextStyle: TextStyle(
+                      fontSize: isCompactPhone ? 10 : 12,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFF414C59),
+                    ),
+                    leading: Padding(
+                      padding: EdgeInsets.only(
+                        top: isCompactPhone ? 8 : 12,
+                        bottom: isCompactPhone ? 6 : 12,
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(9),
+                        child: Image.asset(
+                          'assets/icon/logo.png',
+                          width: logoSize,
+                          height: logoSize,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    ),
+                    destinations: [
+                      NavigationRailDestination(
+                        padding: EdgeInsets.symmetric(
+                          vertical: isCompactPhone ? 2 : 6,
+                        ),
+                        icon: Icon(
+                          Icons.visibility_outlined,
+                          size: isCompactPhone ? 20 : 24,
+                        ),
+                        selectedIcon: Icon(
+                          Icons.visibility,
+                          size: isCompactPhone ? 20 : 24,
+                        ),
+                        label: const Text('躲猫猫'),
+                      ),
+                      NavigationRailDestination(
+                        padding: EdgeInsets.symmetric(
+                          vertical: isCompactPhone ? 2 : 6,
+                        ),
+                        icon: Icon(
+                          Icons.sports_esports_outlined,
+                          size: isCompactPhone ? 20 : 24,
+                        ),
+                        selectedIcon: Icon(
+                          Icons.sports_esports,
+                          size: isCompactPhone ? 20 : 24,
+                        ),
+                        label: const Text('自制图'),
+                      ),
+                      NavigationRailDestination(
+                        padding: EdgeInsets.symmetric(
+                          vertical: isCompactPhone ? 2 : 6,
+                        ),
+                        icon: Icon(
+                          Icons.construction_outlined,
+                          size: isCompactPhone ? 20 : 24,
+                        ),
+                        selectedIcon: Icon(
+                          Icons.construction,
+                          size: isCompactPhone ? 20 : 24,
+                        ),
+                        label: const Text('创作'),
+                      ),
+                      NavigationRailDestination(
+                        padding: EdgeInsets.symmetric(
+                          vertical: isCompactPhone ? 2 : 6,
+                        ),
+                        icon: Icon(
+                          Icons.person_outline,
+                          size: isCompactPhone ? 20 : 24,
+                        ),
+                        selectedIcon: Icon(
+                          Icons.person,
+                          size: isCompactPhone ? 20 : 24,
+                        ),
+                        label: const Text('角色'),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              destinations: const [
-                NavigationRailDestination(
-                  icon: Icon(Icons.emoji_events_outlined),
-                  selectedIcon: Icon(Icons.emoji_events),
-                  label: Text('巅峰赛'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.sports_esports_outlined),
-                  selectedIcon: Icon(Icons.sports_esports),
-                  label: Text('自制图'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.construction_outlined),
-                  selectedIcon: Icon(Icons.construction),
-                  label: Text('创作'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.person_outline),
-                  selectedIcon: Icon(Icons.person),
-                  label: Text('角色'),
-                ),
-              ],
+            Expanded(
+              child: SafeArea(
+                left: false,
+                top: false,
+                bottom: false,
+                right: !_isFullscreen,
+                child: IndexedStack(index: _index, children: pages),
+              ),
             ),
-            Expanded(child: IndexedStack(index: _index, children: pages)),
           ],
         ),
       ),
@@ -201,7 +367,14 @@ class _LandscapeShellState extends State<LandscapeShell> {
 }
 
 class StorefrontPage extends StatefulWidget {
-  const StorefrontPage({super.key});
+  const StorefrontPage({
+    super.key,
+    required this.compact,
+    required this.authEpoch,
+  });
+
+  final bool compact;
+  final int authEpoch;
 
   @override
   State<StorefrontPage> createState() => _StorefrontPageState();
@@ -232,6 +405,14 @@ class _StorefrontPageState extends State<StorefrontPage> {
   }
 
   @override
+  void didUpdateWidget(covariant StorefrontPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.authEpoch != widget.authEpoch) {
+      _fetchGames();
+    }
+  }
+
+  @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
@@ -258,6 +439,7 @@ class _StorefrontPageState extends State<StorefrontPage> {
       final body = jsonDecode(resp.body) as Map<String, dynamic>;
       final rawItems = (body['items'] as List<dynamic>? ?? const []);
       final rawCats = body['categories'] as Map<String, dynamic>?;
+      if (!mounted) return;
       setState(() {
         _games = rawItems
             .whereType<Map<String, dynamic>>()
@@ -269,6 +451,7 @@ class _StorefrontPageState extends State<StorefrontPage> {
         _loading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = '连接失败：$e';
         _loading = false;
@@ -286,173 +469,195 @@ class _StorefrontPageState extends State<StorefrontPage> {
 
   @override
   Widget build(BuildContext context) {
-    final contentWidth = MediaQuery.sizeOf(context).width - 68;
-    final cols = contentWidth >= 980
-        ? 4
-        : contentWidth >= 620
-            ? 3
-            : 2;
+    final compact = widget.compact;
 
-    return RefreshIndicator(
-      onRefresh: _fetchGames,
-      child: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final cols = w >= 920
+            ? 4
+            : w >= 540
+                ? 3
+                : 2;
+        final ratio = compact ? 1.32 : 1.18;
+
+        return RefreshIndicator(
+          onRefresh: _fetchGames,
+          child: CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    compact ? 10 : 14,
+                    compact ? 8 : 12,
+                    compact ? 10 : 14,
+                    4,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'ZenGames',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 18,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: SizedBox(
-                          height: 40,
-                          child: TextField(
-                            controller: _searchCtrl,
-                            textInputAction: TextInputAction.search,
-                            onSubmitted: (_) => _fetchGames(),
-                            decoration: InputDecoration(
-                              hintText: '搜索游戏',
-                              filled: true,
-                              fillColor: Colors.white,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 0,
-                              ),
-                              prefixIcon: const Icon(Icons.search, size: 19),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(999),
-                                borderSide: const BorderSide(
-                                  color: Color(0xFFBFD0E2),
-                                ),
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(999),
-                                borderSide: const BorderSide(
-                                  color: Color(0xFFBFD0E2),
+                      Row(
+                        children: [
+                          Text(
+                            '自制图',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: compact ? 16 : 18,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: SizedBox(
+                              height: compact ? 36 : 40,
+                              child: TextField(
+                                controller: _searchCtrl,
+                                textInputAction: TextInputAction.search,
+                                onSubmitted: (_) => _fetchGames(),
+                                style: TextStyle(fontSize: compact ? 13 : 14),
+                                decoration: InputDecoration(
+                                  hintText: '搜索游戏',
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  prefixIcon:
+                                      const Icon(Icons.search, size: 18),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFBFD0E2),
+                                    ),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFBFD0E2),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            tooltip: '刷新',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: _fetchGames,
+                            icon: const Icon(Icons.refresh, size: 20),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        tooltip: '刷新',
-                        onPressed: _fetchGames,
-                        icon: const Icon(Icons.refresh),
+                      SizedBox(height: compact ? 6 : 8),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _filterChip('热门', _sort == 'hot', () {
+                              setState(() => _sort = 'hot');
+                              _fetchGames();
+                            }),
+                            _filterChip('最新', _sort == 'newest', () {
+                              setState(() => _sort = 'newest');
+                              _fetchGames();
+                            }),
+                            _filterChip('精选', _sort == 'featured', () {
+                              setState(() => _sort = 'featured');
+                              _fetchGames();
+                            }),
+                            const SizedBox(width: 6),
+                            _filterChip('全部', _mode == 'all', () {
+                              setState(() => _mode = 'all');
+                              _fetchGames();
+                            }),
+                            _filterChip('3D', _mode == '3d', () {
+                              setState(() => _mode = '3d');
+                              _fetchGames();
+                            }),
+                            _filterChip('2D', _mode == '2d', () {
+                              setState(() => _mode = '2d');
+                              _fetchGames();
+                            }),
+                            const SizedBox(width: 6),
+                            _filterChip('全部分类', _category == 'all', () {
+                              setState(() => _category = 'all');
+                              _fetchGames();
+                            }),
+                            ..._categories.entries.map(
+                              (e) => _filterChip(
+                                e.value,
+                                _category == e.key,
+                                () {
+                                  setState(() => _category = e.key);
+                                  _fetchGames();
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
+                ),
+              ),
+              if (_loading)
+                const SliverFillRemaining(
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_error != null)
+                SliverFillRemaining(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        _filterChip('热门', _sort == 'hot', () {
-                          setState(() => _sort = 'hot');
-                          _fetchGames();
-                        }),
-                        _filterChip('最新', _sort == 'newest', () {
-                          setState(() => _sort = 'newest');
-                          _fetchGames();
-                        }),
-                        _filterChip('精选', _sort == 'featured', () {
-                          setState(() => _sort = 'featured');
-                          _fetchGames();
-                        }),
-                        const SizedBox(width: 8),
-                        _filterChip('全部', _mode == 'all', () {
-                          setState(() => _mode = 'all');
-                          _fetchGames();
-                        }),
-                        _filterChip('3D', _mode == '3d', () {
-                          setState(() => _mode = '3d');
-                          _fetchGames();
-                        }),
-                        _filterChip('2D', _mode == '2d', () {
-                          setState(() => _mode = '2d');
-                          _fetchGames();
-                        }),
-                        const SizedBox(width: 8),
-                        _filterChip('全部分类', _category == 'all', () {
-                          setState(() => _category = 'all');
-                          _fetchGames();
-                        }),
-                        ..._categories.entries.map(
-                          (e) => _filterChip(
-                            e.value,
-                            _category == e.key,
-                            () {
-                              setState(() => _category = e.key);
-                              _fetchGames();
-                            },
-                          ),
+                        Text(_error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 10),
+                        FilledButton(
+                          onPressed: _fetchGames,
+                          child: const Text('重试'),
                         ),
                       ],
                     ),
                   ),
-                ],
-              ),
-            ),
-          ),
-          if (_loading)
-            const SliverFillRemaining(
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_error != null)
-            SliverFillRemaining(
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(_error!, textAlign: TextAlign.center),
-                    const SizedBox(height: 10),
-                    FilledButton(
-                      onPressed: _fetchGames,
-                      child: const Text('重试'),
+                )
+              else if (_games.isEmpty)
+                const SliverFillRemaining(
+                  child: Center(child: Text('暂无匹配作品')),
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    compact ? 10 : 14,
+                    4,
+                    compact ? 10 : 14,
+                    14,
+                  ),
+                  sliver: SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      mainAxisSpacing: compact ? 8 : 12,
+                      crossAxisSpacing: compact ? 8 : 12,
+                      childAspectRatio: ratio,
                     ),
-                  ],
+                    delegate: SliverChildBuilderDelegate(
+                      (context, idx) {
+                        final g = _games[idx];
+                        return _GameTileCard(
+                          game: g,
+                          compact: compact,
+                          onTap: () => _openGame(g),
+                        );
+                      },
+                      childCount: _games.length,
+                    ),
+                  ),
                 ),
-              ),
-            )
-          else if (_games.isEmpty)
-            const SliverFillRemaining(
-              child: Center(child: Text('暂无匹配作品')),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(14, 6, 14, 18),
-              sliver: SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: cols,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.18,
-                ),
-                delegate: SliverChildBuilderDelegate(
-                  (context, idx) {
-                    final g = _games[idx];
-                    return _GameTileCard(
-                      game: g,
-                      onTap: () => _openGame(g),
-                    );
-                  },
-                  childCount: _games.length,
-                ),
-              ),
-            ),
-        ],
-      ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -460,8 +665,12 @@ class _StorefrontPageState extends State<StorefrontPage> {
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: ChoiceChip(
-        label: Text(label),
+        label: Text(
+          label,
+          style: TextStyle(fontSize: widget.compact ? 12 : 13),
+        ),
         visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         selected: selected,
         onSelected: (_) => onTap(),
         showCheckmark: false,
@@ -471,9 +680,14 @@ class _StorefrontPageState extends State<StorefrontPage> {
 }
 
 class _GameTileCard extends StatelessWidget {
-  const _GameTileCard({required this.game, required this.onTap});
+  const _GameTileCard({
+    required this.game,
+    required this.compact,
+    required this.onTap,
+  });
 
   final GameItem game;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
@@ -507,22 +721,22 @@ class _GameTileCard extends StatelessWidget {
                     else
                       _placeholder(),
                     Positioned(
-                      top: 8,
-                      left: 8,
+                      top: 6,
+                      left: 6,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
+                          horizontal: 7,
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF25303B),
+                          color: const Color(0xCC25303B),
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
                           game.engineMode.toUpperCase(),
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 11,
+                            fontSize: 10,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -535,7 +749,10 @@ class _GameTileCard extends StatelessWidget {
             Expanded(
               flex: 3,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 8 : 10,
+                  vertical: compact ? 5 : 8,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -544,9 +761,9 @@ class _GameTileCard extends StatelessWidget {
                       game.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.w700,
-                        fontSize: 13,
+                        fontSize: compact ? 12 : 13,
                       ),
                     ),
                     Row(
@@ -557,30 +774,30 @@ class _GameTileCard extends StatelessWidget {
                             game.authorName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFF6F7C8C),
+                            style: TextStyle(
+                              fontSize: compact ? 10 : 11,
+                              color: const Color(0xFF6F7C8C),
                             ),
                           ),
                         ),
                         if (game.onlineCount > 0)
                           Padding(
-                            padding: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.only(right: 5),
                             child: Text(
                               '● ${game.onlineCount}',
-                              style: const TextStyle(
-                                fontSize: 11,
+                              style: TextStyle(
+                                fontSize: compact ? 10 : 11,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xFF146C2E),
+                                color: const Color(0xFF146C2E),
                               ),
                             ),
                           ),
                         Text(
                           '▶ ${game.playCount}',
-                          style: const TextStyle(
-                            fontSize: 11,
+                          style: TextStyle(
+                            fontSize: compact ? 10 : 11,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF1873D3),
+                            color: const Color(0xFF1873D3),
                           ),
                         ),
                       ],
@@ -600,7 +817,7 @@ class _GameTileCard extends StatelessWidget {
       child: Icon(
         game.engineMode == '3d' ? Icons.view_in_ar : Icons.layers,
         color: Colors.white,
-        size: 32,
+        size: compact ? 26 : 32,
       ),
     );
   }
@@ -618,6 +835,7 @@ class PlayGameScreen extends StatefulWidget {
 class _PlayGameScreenState extends State<PlayGameScreen> {
   late final WebViewController _controller;
   bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -625,76 +843,133 @@ class _PlayGameScreenState extends State<PlayGameScreen> {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..enableZoom(false)
       ..setUserAgent(kAppUserAgent)
       ..setBackgroundColor(const Color(0xFF141C24))
+      ..addJavaScriptChannel(
+        'ZenAppBridge',
+        onMessageReceived: (msg) {
+          try {
+            final data = jsonDecode(msg.message);
+            if (data is Map && data['type'] == 'close' && mounted) {
+              Navigator.of(context).pop();
+            }
+          } catch (_) {}
+        },
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
+          onPageStarted: (_) {
+            if (mounted) {
+              setState(() {
+                _loading = true;
+                _loadError = null;
+              });
+            }
+          },
           onPageFinished: (_) {
             if (mounted) setState(() => _loading = false);
+          },
+          onWebResourceError: (err) {
+            if (err.isForMainFrame == true && mounted) {
+              setState(() {
+                _loading = false;
+                _loadError = '加载失败：${err.description}';
+              });
+            }
           },
         ),
       )
       ..loadRequest(
-        Uri.parse('$kZenGamesBaseUrl/play/${widget.game.slug}?embed=1'),
+        Uri.parse(
+          '$kZenGamesBaseUrl/play/${widget.game.slug}?embed=1&app_back=1',
+        ),
       );
   }
 
   @override
-  void dispose() {
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
+    final topPad = MediaQuery.paddingOf(context).top;
+    final leftPad = MediaQuery.paddingOf(context).left;
+
     return Scaffold(
       backgroundColor: const Color(0xFF141C24),
-      body: SafeArea(
-        child: Stack(
-          children: [
-            Positioned.fill(child: WebViewWidget(controller: _controller)),
-            if (_loading) const Center(child: CircularProgressIndicator()),
-            Positioned(
-              left: 8,
-              top: 6,
-              child: Material(
-                color: const Color(0xCC141C24),
-                borderRadius: BorderRadius.circular(999),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: () => Navigator.of(context).pop(),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.arrow_back, color: Colors.white, size: 16),
-                        SizedBox(width: 4),
-                        Text(
-                          '返回',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
+      body: Stack(
+        children: [
+          Positioned.fill(child: WebViewWidget(controller: _controller)),
+          if (_loading) const Center(child: CircularProgressIndicator()),
+          if (_loadError != null)
+            Center(
+              child: Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_loadError!),
+                    const SizedBox(height: 10),
+                    FilledButton(
+                      onPressed: () => _controller.reload(),
+                      child: const Text('重试'),
                     ),
+                  ],
+                ),
+              ),
+            ),
+          Positioned(
+            left: (leftPad > 0 ? leftPad : 8),
+            top: (topPad > 0 ? topPad : 6),
+            child: Material(
+              color: const Color(0xCC141C24),
+              borderRadius: BorderRadius.circular(999),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => Navigator.of(context).pop(),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.arrow_back, color: Colors.white, size: 15),
+                      SizedBox(width: 4),
+                      Text(
+                        '返回',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
 class EmbeddedWebPage extends StatefulWidget {
-  const EmbeddedWebPage({super.key, required this.path});
+  const EmbeddedWebPage({
+    super.key,
+    required this.path,
+    required this.tabIndex,
+    required this.isFullscreen,
+    required this.onFullscreenChanged,
+    required this.onAuthChanged,
+  });
 
   final String path;
+  final int tabIndex;
+  final bool isFullscreen;
+  final ValueChanged<bool> onFullscreenChanged;
+  final VoidCallback onAuthChanged;
 
   @override
   State<EmbeddedWebPage> createState() => _EmbeddedWebPageState();
@@ -703,22 +978,115 @@ class EmbeddedWebPage extends StatefulWidget {
 class _EmbeddedWebPageState extends State<EmbeddedWebPage> {
   late final WebViewController _controller;
   bool _loading = true;
+  bool _canGoBack = false;
+  String? _loadError;
+  String _lastUrl = '';
 
   @override
   void initState() {
     super.initState();
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..enableZoom(false)
       ..setUserAgent(kAppUserAgent)
       ..setBackgroundColor(const Color(0xFFF3F8FE))
+      ..addJavaScriptChannel(
+        'ZenAppBridge',
+        onMessageReceived: _onBridgeMessage,
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
-          onPageFinished: (_) {
-            if (mounted) setState(() => _loading = false);
+          onPageStarted: (url) {
+            if (mounted) {
+              setState(() {
+                _loading = true;
+                _loadError = null;
+              });
+            }
+            if (url.contains('/auth/callback') || url.contains('/logout')) {
+              Future<void>.delayed(const Duration(milliseconds: 700), () {
+                if (mounted) widget.onAuthChanged();
+              });
+            }
+          },
+          onPageFinished: (url) async {
+            final canBack = await _controller.canGoBack();
+            final isRoot = _isRootTabUrl(url);
+            if (_lastUrl.contains('/auth/') &&
+                url.startsWith(kZenGamesBaseUrl) &&
+                !url.contains('/auth/')) {
+              widget.onAuthChanged();
+            }
+            _lastUrl = url;
+            if (mounted) {
+              setState(() {
+                _loading = false;
+                _canGoBack = canBack && !isRoot;
+              });
+            }
+          },
+          onWebResourceError: (err) {
+            if (err.isForMainFrame == true && mounted) {
+              setState(() {
+                _loading = false;
+                _loadError = '网络加载失败：${err.description}';
+              });
+            }
           },
         ),
       )
       ..loadRequest(Uri.parse('$kZenGamesBaseUrl${widget.path}'));
+  }
+
+  bool _isRootTabUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null) return true;
+    final cleanTarget = Uri.parse('$kZenGamesBaseUrl${widget.path}');
+    if (uri.host != cleanTarget.host) return false;
+    final p = uri.path.isEmpty ? '/' : uri.path;
+    final tp = cleanTarget.path.isEmpty ? '/' : cleanTarget.path;
+    return p == tp || (tp == '/' && p == '/ranked');
+  }
+
+  void _onBridgeMessage(JavaScriptMessage msg) {
+    try {
+      final data = jsonDecode(msg.message);
+      if (data is! Map) return;
+      final type = data['type'];
+      if (type == 'fullscreen') {
+        widget.onFullscreenChanged(data['active'] == true);
+      } else if (type == 'auth_changed') {
+        widget.onAuthChanged();
+      }
+    } catch (_) {}
+  }
+
+  void reloadRoot() {
+    _controller.loadRequest(Uri.parse('$kZenGamesBaseUrl${widget.path}'));
+  }
+
+  void refreshOverviewIfLobby() {
+    _controller
+        .runJavaScript(
+          'document.getElementById("rk-lb-refresh")?.click();',
+        )
+        .catchError((_) {});
+  }
+
+  Future<void> exitWebFullscreen() async {
+    try {
+      await _controller.runJavaScript(
+        'document.getElementById("rk-hud-exit-fs")?.click();',
+      );
+    } catch (_) {}
+  }
+
+  Future<bool> tryGoBack() async {
+    if (await _controller.canGoBack() && !_isRootTabUrl(_lastUrl)) {
+      await _controller.goBack();
+      return true;
+    }
+    return false;
   }
 
   @override
@@ -727,6 +1095,59 @@ class _EmbeddedWebPageState extends State<EmbeddedWebPage> {
       children: [
         Positioned.fill(child: WebViewWidget(controller: _controller)),
         if (_loading) const Center(child: CircularProgressIndicator()),
+        if (_loadError != null)
+          Center(
+            child: Container(
+              margin: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_loadError!, textAlign: TextAlign.center),
+                  const SizedBox(height: 10),
+                  FilledButton(
+                    onPressed: reloadRoot,
+                    child: const Text('重试'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (_canGoBack && !widget.isFullscreen)
+          Positioned(
+            left: 8,
+            top: 8,
+            child: Material(
+              color: const Color(0xCC141C24),
+              borderRadius: BorderRadius.circular(999),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => _controller.goBack(),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.arrow_back, color: Colors.white, size: 15),
+                      SizedBox(width: 4),
+                      Text(
+                        '返回',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }

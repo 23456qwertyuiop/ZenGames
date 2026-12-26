@@ -38,6 +38,8 @@ final class ZenGamesDatabase
             $pdo->exec($schema);
         }
 
+        self::migrateRankedPropHuntColumns($pdo);
+
         self::$pdo = $pdo;
         self::seedOfficialShowcase($pdo);
         self::seedActiveSeason($pdo);
@@ -52,6 +54,25 @@ final class ZenGamesDatabase
     public static function resetForTest(): void
     {
         self::$pdo = null;
+    }
+
+    private static function migrateRankedPropHuntColumns(PDO $pdo): void
+    {
+        $cols = [];
+        foreach ($pdo->query('PRAGMA table_info(ranked_match_players)')->fetchAll() as $c) {
+            $cols[(string) $c['name']] = true;
+        }
+        $adds = [
+            'role' => "TEXT NOT NULL DEFAULT 'hider'",
+            'prop_type' => "TEXT NOT NULL DEFAULT 'prop_crate'",
+            'caught_at_ms' => 'INTEGER NOT NULL DEFAULT 0',
+            'catches' => 'INTEGER NOT NULL DEFAULT 0',
+        ];
+        foreach ($adds as $name => $def) {
+            if (!isset($cols[$name])) {
+                $pdo->exec("ALTER TABLE ranked_match_players ADD COLUMN {$name} {$def}");
+            }
+        }
     }
 
     private static function seedActiveSeason(PDO $pdo): void

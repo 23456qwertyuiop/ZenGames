@@ -7,9 +7,11 @@ final class RankedController
     private const MIN_PLAYERS = 2;
     private const STALE_MS = 18000;
     private const AUTO_FILL_DELAY_MS = 5000;
-    private const COUNTDOWN_MS = 3000;
-    private const RACE_MAX_MS = 95000;
-    private const POST_FIRST_FINISH_MS = 20000;
+    private const HIDE_PHASE_MS = 15000;
+    private const SEEK_PHASE_MS = 90000;
+    private const SEEKER_MAX_HP = 5;
+    private const CATCH_RADIUS = 3.15;
+    private const DECOY_RADIUS = 3.35;
 
     private static function nowMs(): int
     {
@@ -48,7 +50,6 @@ final class RankedController
             if ($endsTs !== false && time() < $endsTs) {
                 return $row;
             }
-            // 当前赛季满 30 天已到期，自动开启下一赛季（S1 -> S2 -> S3 ...）
             $curNum = 1;
             if (preg_match('/^S(\d+)$/i', (string) $row['code'], $m)) {
                 $curNum = (int) $m[1];
@@ -147,13 +148,13 @@ final class RankedController
         $st = db()->prepare(
             "SELECT COUNT(*) FROM ranked_match_players p
              JOIN ranked_matches m ON m.id = p.match_id
-             WHERE m.status IN ('waiting', 'countdown', 'racing') AND p.is_bot = 0 AND p.last_seen_ms >= ?"
+             WHERE m.status IN ('waiting', 'hiding', 'seeking') AND p.is_bot = 0 AND p.last_seen_ms >= ?"
         );
         $st->execute([$cutoff]);
         return (int) $st->fetchColumn();
     }
 
-    // ---------- 网页主入口 /ranked ----------
+    // ---------- 网页主入口 / 与 /ranked ----------
     public static function page(): never
     {
         $season = self::activeSeason();
@@ -180,7 +181,7 @@ final class RankedController
         ];
 
         render('ranked', [
-            'title' => '巅峰赛 · ' . site_name(),
+            'title' => '躲猫猫 · ' . site_name(),
             'season' => $season,
             'daysLeft' => $daysLeft,
             'profile' => $profile,
@@ -190,8 +191,8 @@ final class RankedController
             'rankedBootstrap' => $bootstrap,
             'nav' => 'ranked',
             'extraScripts' => [
-                ['src' => '/assets/engine.js?v=7', 'type' => 'module'],
-                ['src' => '/assets/ranked.js?v=7', 'type' => 'module'],
+                ['src' => '/assets/engine.js?v=8', 'type' => 'module'],
+                ['src' => '/assets/ranked.js?v=8', 'type' => 'module'],
             ],
         ]);
     }
@@ -230,34 +231,22 @@ final class RankedController
 
         self::cleanupStaleMatches($nowMs);
 
-        // 先离开旧的未结束对局
+        // 先离开旧的等待房间
         $pdo->prepare(
             "DELETE FROM ranked_match_players WHERE player_key = ? AND match_id IN (SELECT id FROM ranked_matches WHERE status = 'waiting')"
         )->execute([$ident['player_key']]);
 
+        $tracks = RankedTracks::listTracks();
         $match = null;
-        $requestedCode = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($body['match_code'] ?? '')) ?: '');
-
-        if ($requestedCode !== '') {
-            $st = $pdo->prepare("SELECT * FROM ranked_matches WHERE match_code = ? AND status = 'waiting' LIMIT 1");
-            $st->execute([$requestedCode]);
-            $cand = $st->fetch();
-            if (is_array($cand)) {
-                $cnt = self::countMatchPlayers((int) $cand['id'], $nowMs);
-                if ($cnt < (int) $cand['max_players']) {
-                    $match = $cand;
-                }
+        $cands = $pdo->query("SELECT * FROM ranked_matches WHERE status = 'waiting' ORDER BY id ASC LIMIT 10")->fetchAll();
+        foreach ($cands as $cand) {
+            if (!isset($tracks[(string) $cand['track_id']])) {
+                continue;
             }
-        }
-
-        if ($match === null) {
-            $cands = $pdo->query("SELECT * FROM ranked_matches WHERE status = 'waiting' ORDER BY id ASC LIMIT 10")->fetchAll();
-            foreach ($cands as $cand) {
-                $cnt = self::countMatchPlayers((int) $cand['id'], $nowMs);
-                if ($cnt < (int) $cand['max_players']) {
-                    $match = $cand;
-                    break;
-                }
+            $cnt = self::countMatchPlayers((int) $cand['id'], $nowMs);
+            if ($cnt < (int) $cand['max_players']) {
+                $match = $cand;
+                break;
             }
         }
 
@@ -280,9 +269,12 @@ final class RankedController
             $slot++;
         }
 
+        $preferRaw = (string) ($body['prefer_role'] ?? '');
+        $preferRole = $preferRaw === 'seeker' ? 'seeker' : ($preferRaw === 'hider' ? 'hider_strict' : '');
+
         $pdo->prepare(
-            'INSERT INTO ranked_match_players (match_id, player_key, user_id, display_name, avatar_json, is_bot, slot_idx, last_seen_ms)
-             VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+            'INSERT INTO ranked_match_players (match_id, player_key, user_id, display_name, avatar_json, is_bot, slot_idx, role, prop_type, last_seen_ms)
+             VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
              ON CONFLICT(match_id, player_key) DO UPDATE SET
                display_name = excluded.display_name,
                avatar_json = excluded.avatar_json,
@@ -294,15 +286,15 @@ final class RankedController
             $ident['display_name'],
             json_encode($ident['avatar'], JSON_UNESCAPED_SLASHES),
             $slot,
+            $preferRole !== '' ? $preferRole : 'hider',
+            '',
             $nowMs,
         ]);
 
-        // 满 5 名真人立即发令；否则保持 5 秒自动补 AI 倒计时
+        // 满 5 名真人立即分配阵营开局；否则保持 5 秒自动补 AI 倒计时
         $totalNow = self::countMatchPlayers($matchId, $nowMs);
         if ($totalNow >= self::MAX_PLAYERS) {
-            $startMs = $nowMs + self::COUNTDOWN_MS;
-            $pdo->prepare("UPDATE ranked_matches SET status = 'countdown', countdown_at_ms = ?, race_start_ms = ?, updated_at = ? WHERE id = ?")
-                ->execute([$nowMs, $startMs, $now, $matchId]);
+            self::assignRolesAndBeginHiding($matchId, $nowMs);
         } elseif ((int) $match['countdown_at_ms'] === 0) {
             $pdo->prepare('UPDATE ranked_matches SET countdown_at_ms = ?, updated_at = ? WHERE id = ?')
                 ->execute([$nowMs + self::AUTO_FILL_DELAY_MS, $now, $matchId]);
@@ -311,12 +303,13 @@ final class RankedController
         $match = $pdo->query("SELECT * FROM ranked_matches WHERE id = {$matchId}")->fetch();
         $state = self::buildAndSaveHotState($match, $ident, null, $nowMs);
 
+        $trackMeta = $tracks[$match['track_id']] ?? $tracks['candy_town'];
         json_response([
             'ok' => true,
             'self_key' => $ident['player_key'],
             'slot_idx' => $slot,
-            'track' => RankedTracks::listTracks()[$match['track_id']] ?? RankedTracks::listTracks()['sky_dash'],
-            'scene' => RankedTracks::buildScene((string) $match['track_id']),
+            'track' => $trackMeta,
+            'scene' => RankedTracks::buildScene((string) $trackMeta['id']),
             'state' => $state,
         ]);
     }
@@ -331,17 +324,17 @@ final class RankedController
         $st->execute([$code]);
         $match = $st->fetch();
         if (!is_array($match) || $match['status'] !== 'waiting') {
-            json_response(['ok' => false, 'error' => '当前对局无法手动开赛'], 400);
+            json_response(['ok' => false, 'error' => '当前对局已开始'], 400);
         }
         $nowMs = self::nowMs();
-        $cnt = self::countMatchPlayers((int) $match['id'], $nowMs);
-        if ($cnt < self::MIN_PLAYERS) {
-            json_response(['ok' => false, 'error' => '至少需要 2 名选手才能开赛'], 400);
-        }
-        $startMs = $nowMs + self::COUNTDOWN_MS;
-        $pdo->prepare("UPDATE ranked_matches SET status = 'countdown', countdown_at_ms = ?, race_start_ms = ?, updated_at = ? WHERE id = ?")
-            ->execute([$nowMs, $startMs, utc_now(), (int) $match['id']]);
-        json_response(['ok' => true, 'race_start_ms' => $startMs]);
+        self::fillBotsIntoMatch((int) $match['id'], $nowMs, self::MAX_PLAYERS);
+        self::assignRolesAndBeginHiding((int) $match['id'], $nowMs);
+        json_response(['ok' => true]);
+    }
+
+    public static function fillBots(): never
+    {
+        self::startNow();
     }
 
     private static function fillBotsIntoMatch(int $matchId, int $nowMs, int $targetPlayers = self::MAX_PLAYERS): int
@@ -362,8 +355,8 @@ final class RankedController
         shuffle($botPresets);
 
         $ins = $pdo->prepare(
-            'INSERT OR IGNORE INTO ranked_match_players (match_id, player_key, user_id, display_name, avatar_json, is_bot, slot_idx, last_seen_ms)
-             VALUES (?, ?, NULL, ?, ?, 1, ?, ?)'
+            "INSERT OR IGNORE INTO ranked_match_players (match_id, player_key, user_id, display_name, avatar_json, is_bot, slot_idx, role, prop_type, last_seen_ms)
+             VALUES (?, ?, NULL, ?, ?, 1, ?, 'hider', '', ?)"
         );
         $bIdx = 0;
         while (count($usedSlots) < $target && $bIdx < count($botPresets)) {
@@ -393,28 +386,66 @@ final class RankedController
         return count($usedSlots);
     }
 
-    public static function fillBots(): never
+    /**
+     * 分配 1 名猎人 (seeker) + 4 名躲藏者 (hider) 并开启 15 秒躲藏期
+     */
+    private static function assignRolesAndBeginHiding(int $matchId, int $nowMs): void
     {
-        $body = json_body();
-        self::requireCsrf($body);
-        $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($body['match_code'] ?? '')) ?: '');
         $pdo = db();
-        $st = $pdo->prepare('SELECT * FROM ranked_matches WHERE match_code = ? LIMIT 1');
-        $st->execute([$code]);
-        $match = $st->fetch();
-        if (!is_array($match) || $match['status'] !== 'waiting') {
-            json_response(['ok' => false, 'error' => '对局不在等待状态'], 400);
+        $rows = $pdo->query("SELECT player_key, is_bot, role FROM ranked_match_players WHERE match_id = {$matchId} ORDER BY slot_idx ASC")->fetchAll();
+        if ($rows === []) {
+            return;
         }
 
-        $matchId = (int) $match['id'];
-        $nowMs = self::nowMs();
-        $total = self::fillBotsIntoMatch($matchId, $nowMs, self::MAX_PLAYERS);
+        // 若真人显式请求了猎人偏好（例如单人测试想体验猎人），优先满足；否则在全员中随机选 1 名猎人
+        $wantSeekers = [];
+        $humans = [];
+        $bots = [];
+        $allKeys = [];
+        foreach ($rows as $r) {
+            $pk = (string) $r['player_key'];
+            $allKeys[] = $pk;
+            if ((int) $r['is_bot'] === 0) {
+                $humans[] = $pk;
+                if (($r['role'] ?? '') === 'seeker') {
+                    $wantSeekers[] = $pk;
+                }
+            } else {
+                $bots[] = $pk;
+            }
+        }
 
-        $startMs = $nowMs + self::COUNTDOWN_MS;
-        $pdo->prepare("UPDATE ranked_matches SET status = 'countdown', countdown_at_ms = ?, race_start_ms = ?, updated_at = ? WHERE id = ?")
-            ->execute([$nowMs, $startMs, utc_now(), $matchId]);
+        if ($wantSeekers !== []) {
+            $seekerKey = $wantSeekers[random_int(0, count($wantSeekers) - 1)];
+        } elseif (count($humans) === 1 && $bots !== []) {
+            // 单真人 + 4 AI 时：若显式要求 prefer_hider 则必分配躲藏者；否则 30% 猎人 / 70% 躲藏者
+            $humanRolePref = '';
+            foreach ($rows as $r) {
+                if ((int) $r['is_bot'] === 0) {
+                    $humanRolePref = (string) ($r['role'] ?? '');
+                    break;
+                }
+            }
+            if ($humanRolePref === 'hider_strict') {
+                $seekerKey = $bots[random_int(0, count($bots) - 1)];
+            } else {
+                $seekerKey = (random_int(1, 100) <= 30)
+                    ? $humans[0]
+                    : $bots[random_int(0, count($bots) - 1)];
+            }
+        } else {
+            $seekerKey = $allKeys[random_int(0, count($allKeys) - 1)];
+        }
 
-        json_response(['ok' => true, 'players_total' => $total, 'race_start_ms' => $startMs]);
+        $pdo->prepare("UPDATE ranked_match_players SET role = 'hider', caught_at_ms = 0, catches = 0 WHERE match_id = ?")
+            ->execute([$matchId]);
+        $pdo->prepare("UPDATE ranked_match_players SET role = 'seeker' WHERE match_id = ? AND player_key = ?")
+            ->execute([$matchId, $seekerKey]);
+
+        $seekStartMs = $nowMs + self::HIDE_PHASE_MS;
+        $raceEndMs = $seekStartMs + self::SEEK_PHASE_MS;
+        $pdo->prepare("UPDATE ranked_matches SET status = 'hiding', countdown_at_ms = ?, race_start_ms = ?, race_end_ms = ?, updated_at = ? WHERE id = ?")
+            ->execute([$seekStartMs, $nowMs, $raceEndMs, utc_now(), $matchId]);
     }
 
     public static function sync(): never
@@ -422,7 +453,6 @@ final class RankedController
         $body = json_body();
         self::requireCsrf($body);
         $ident = self::identity();
-        // 立刻释放 PHP Session 文件锁，避免高频同步阻塞同一用户的并发请求
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_write_close();
         }
@@ -432,8 +462,8 @@ final class RankedController
         }
 
         $nowMs = self::nowMs();
-        // 优先走零 SQLite 查询的纯内存缓存热文件通道（仅 racing 阶段直出）
-        $fastState = self::tryFastRacingSync($code, $ident, $body, $nowMs);
+        // 优先走零 SQLite 查询的纯内存缓存热文件通道
+        $fastState = self::tryFastPropHuntSync($code, $ident, $body, $nowMs);
         if ($fastState !== null) {
             json_response(['ok' => true, 'self_key' => $ident['player_key'], 'state' => $fastState]);
         }
@@ -457,7 +487,7 @@ final class RankedController
         $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($body['match_code'] ?? '')) ?: '');
         $ident = self::identity();
         if ($code !== '') {
-            $st = db()->prepare("SELECT id, status FROM ranked_matches WHERE match_code = ? LIMIT 1");
+            $st = db()->prepare('SELECT id, status FROM ranked_matches WHERE match_code = ? LIMIT 1');
             $st->execute([$code]);
             $m = $st->fetch();
             if (is_array($m) && $m['status'] === 'waiting') {
@@ -468,7 +498,6 @@ final class RankedController
         json_response(['ok' => true]);
     }
 
-    // ---------- 管理员赛季切换 ----------
     public static function adminCreateSeason(): never
     {
         if (!csrf_valid()) {
@@ -479,7 +508,6 @@ final class RankedController
             render_error(403, '需要管理员权限', '无权操作赛季');
         }
         $code = strtoupper(preg_replace('/[^A-Za-z0-9_-]/', '', trim((string) ($_POST['code'] ?? ''))) ?: '');
-        $days = 30;
         $pdo = db();
         if ($code === '') {
             $cur = $pdo->query('SELECT code FROM ranked_seasons ORDER BY id DESC LIMIT 1')->fetchColumn();
@@ -487,14 +515,14 @@ final class RankedController
             $code = 'S' . ($curNum + 1);
         }
         $now = utc_now();
-        $ends = gmdate('Y-m-d H:i:s', time() + 86400 * $days);
+        $ends = gmdate('Y-m-d H:i:s', time() + 86400 * 30);
         $pdo->beginTransaction();
         try {
             $pdo->exec('UPDATE ranked_seasons SET is_active = 0');
             $pdo->prepare('INSERT INTO ranked_seasons (code, name, starts_at, ends_at, is_active, created_at) VALUES (?, ?, ?, ?, 1, ?)')
                 ->execute([$code, $code, $now, $ends, $now]);
             $pdo->commit();
-        } catch (Throwable $ex) {
+        } catch (Throwable) {
             $pdo->rollBack();
             flash_set('error', '创建赛季失败：代号可能重复');
             redirect_to('/admin?tab=ranked', 303);
@@ -505,7 +533,7 @@ final class RankedController
     }
 
     // =========================================================================
-    // 核心热路径：每局独立文件锁（零 SQLite 锁竞争，轻松承载 5 人高频同步）
+    // 核心热路径：每局独立文件锁（零 SQLite 锁竞争，75ms 高频同步 < 1ms）
     // =========================================================================
     private static function hotFilePathByCode(string $code): string
     {
@@ -514,8 +542,7 @@ final class RankedController
         return $dir . '/ranked_code_' . preg_replace('/[^A-Z0-9]/', '', $code) . '.json';
     }
 
-    // 极速零 SQLite 同步路径：比赛进行中（未冲线/未超时）完全不碰数据库，单次响应 < 1ms
-    private static function tryFastRacingSync(string $code, array $ident, array $input, int $nowMs): ?array
+    private static function tryFastPropHuntSync(string $code, array $ident, array $input, int $nowMs): ?array
     {
         $path = self::hotFilePathByCode($code);
         if (!is_file($path)) {
@@ -529,31 +556,67 @@ final class RankedController
         try {
             $raw = stream_get_contents($fp);
             $hot = (is_string($raw) && $raw !== '') ? (json_decode($raw, true) ?: null) : null;
-            if (!is_array($hot) || ($hot['status'] ?? '') !== 'racing' || empty($hot['roster'])) {
+            $status = (string) ($hot['status'] ?? '');
+            if (!is_array($hot) || !in_array($status, ['hiding', 'seeking'], true) || empty($hot['roster'])) {
                 return null;
             }
-            $goalZ = (float) ($hot['goal_z'] ?? -112.0);
-            $raceStart = (int) ($hot['race_start_ms'] ?? 0);
+
+            $hideStart = (int) ($hot['race_start_ms'] ?? 0);
+            $seekStart = (int) ($hot['seek_start_ms'] ?? 0);
             $raceEnd = (int) ($hot['race_end_ms'] ?? 0);
+            if ($status === 'hiding' && $seekStart > 0 && $nowMs >= $seekStart) {
+                return null; // 切换至追捕阶段，回落 SQLite 持久化状态
+            }
             if ($raceEnd > 0 && $nowMs >= $raceEnd) {
-                return null; // 到结算时间，回落 SQLite 结算
+                return null; // 到点结算，回落 SQLite
             }
 
             $selfKey = $ident['player_key'];
-            $px = is_numeric($input['x'] ?? null) ? (float) $input['x'] : 0.0;
-            $py = is_numeric($input['y'] ?? null) ? (float) $input['y'] : 0.9;
-            $pz = is_numeric($input['z'] ?? null) ? (float) $input['z'] : 0.0;
-            $vx = is_numeric($input['vx'] ?? null) ? (float) $input['vx'] : 0.0;
-            $vz = is_numeric($input['vz'] ?? null) ? (float) $input['vz'] : 0.0;
-            $yaw = is_numeric($input['yaw'] ?? null) ? (float) $input['yaw'] : 0.0;
-            $anim = in_array($input['anim'] ?? '', ['idle', 'walk', 'jump', 'roll'], true) ? (string) $input['anim'] : 'idle';
-            $prevFin = (int) (($hot['poses'][$selfKey]['finished_at_ms'] ?? 0));
-            $crossedNow = (!empty($input['finished']) || $pz <= ($goalZ + 2.2)) && $prevFin === 0;
-            if ($crossedNow) {
-                return null; // 刚冲过终点，回落 SQLite 持久化冲线时间戳并触发关门倒计时
+            $selfRoster = null;
+            foreach ($hot['roster'] as $r) {
+                if (($r['player_key'] ?? '') === $selfKey) {
+                    $selfRoster = $r;
+                    break;
+                }
+            }
+            if ($selfRoster === null) {
+                return null;
             }
 
-            $prog = max(0.0, min(1.0, (-$pz) / abs($goalZ)));
+            $selfRole = (string) ($selfRoster['role'] ?? 'hider');
+            $attackSeq = max(0, (int) ($input['attack_seq'] ?? 0));
+            $prevAtk = (int) ($hot['poses'][$selfKey]['attack_seq'] ?? 0);
+            if ($selfRole === 'seeker' && $status === 'seeking' && $attackSeq > $prevAtk) {
+                return null; // 真人猎人发起拍击判定，回落主状态机精确结算命中或扣血
+            }
+
+            $prevPose = $hot['poses'][$selfKey] ?? [];
+            $caughtMs = (int) ($hot['caught'][$selfKey] ?? 0);
+            if ($selfRole === 'seeker' && $status === 'hiding') {
+                $sp = RankedTracks::spawnPosition('seeker', 0);
+                $px = $sp['x']; $py = $sp['y']; $pz = $sp['z'];
+                $vx = 0.0; $vz = 0.0; $yaw = 0.0; $anim = 'idle';
+                $propType = ''; $disguised = false; $locked = true;
+            } elseif ($caughtMs > 0) {
+                $px = (float) ($prevPose['x'] ?? 0.0);
+                $py = (float) ($prevPose['y'] ?? 0.5);
+                $pz = (float) ($prevPose['z'] ?? 0.0);
+                $vx = 0.0; $vz = 0.0; $yaw = (float) ($prevPose['yaw'] ?? 0.0);
+                $anim = 'idle'; $propType = ''; $disguised = false; $locked = false;
+            } else {
+                $px = is_numeric($input['x'] ?? null) ? max(-24.6, min(24.6, (float) $input['x'])) : (float) ($prevPose['x'] ?? 0.0);
+                $py = is_numeric($input['y'] ?? null) ? max(0.4, min(12.0, (float) $input['y'])) : (float) ($prevPose['y'] ?? 0.5);
+                $pz = is_numeric($input['z'] ?? null) ? max(-24.6, min(24.6, (float) $input['z'])) : (float) ($prevPose['z'] ?? 0.0);
+                $vx = is_numeric($input['vx'] ?? null) ? (float) $input['vx'] : 0.0;
+                $vz = is_numeric($input['vz'] ?? null) ? (float) $input['vz'] : 0.0;
+                $yaw = is_numeric($input['yaw'] ?? null) ? (float) $input['yaw'] : 0.0;
+                $anim = in_array($input['anim'] ?? '', ['idle', 'walk', 'jump', 'roll'], true) ? (string) $input['anim'] : 'idle';
+                $rawProp = (string) ($input['prop_type'] ?? '');
+                $propType = ($selfRole === 'hider' && in_array($rawProp, RankedTracks::PROP_TYPES, true)) ? $rawProp : '';
+                $disguised = ($propType !== '' && !empty($input['disguised']));
+                $locked = ($selfRole === 'hider' && !empty($input['locked']));
+            }
+
             $hot['poses'][$selfKey] = [
                 'x' => round($px, 2),
                 'y' => round($py, 2),
@@ -562,89 +625,161 @@ final class RankedController
                 'vz' => round($vz, 2),
                 'yaw' => round($yaw, 3),
                 'anim' => $anim,
-                'progress' => round($prog, 4),
-                'finished_at_ms' => $prevFin,
+                'prop_type' => $propType,
+                'disguised' => $disguised,
+                'locked' => $locked,
+                'attack_seq' => $prevAtk,
+                'swing_seq' => (int) ($prevPose['swing_seq'] ?? 0),
                 'last_seen_ms' => $nowMs,
             ];
 
-            $elapsedSec = $raceStart > 0 ? max(0.0, ($nowMs - $raceStart) / 1000.0) : 0.0;
-            $trackId = (string) ($hot['track_id'] ?? 'sky_dash');
+            $matchElapsedSec = $hideStart > 0 ? max(0.0, ($nowMs - $hideStart) / 1000.0) : 0.0;
+            $trackId = (string) ($hot['track_id'] ?? 'candy_town');
             $avgPoints = (int) ($hot['avg_points'] ?? 1000);
             $matchSeed = (int) ($hot['match_id'] ?? crc32($code));
-            $playersOut = [];
+
+            // 先定位猎人当前坐标（若猎人是真人在热缓存取，若是 AI 先做一次预览供躲藏 AI 感知距离）
+            $seekerPose = null;
+            $botSeekerRow = null;
             foreach ($hot['roster'] as $r) {
+                if (($r['role'] ?? '') === 'seeker') {
+                    if (empty($r['is_bot'])) {
+                        $seekerPose = $hot['poses'][$r['player_key']] ?? RankedTracks::spawnPosition('seeker', 0);
+                    } else {
+                        $botSeekerRow = $r;
+                    }
+                    break;
+                }
+            }
+
+            // 先模拟所有存活躲藏者坐标
+            $hiderPoses = [];
+            $aliveHidersForBot = [];
+            foreach ($hot['roster'] as $r) {
+                if (($r['role'] ?? '') !== 'hider') {
+                    continue;
+                }
                 $pk = (string) $r['player_key'];
                 $slot = (int) $r['slot_idx'];
-                $isBot = !empty($r['is_bot']);
-                $startX = ($slot - 2) * 2.4;
-                if ($isBot) {
-                    $botFin = (int) ($hot['bot_fin'][$pk] ?? 0);
-                    $sim = RankedTracks::simulateBotPose($trackId, $pk, $slot, $elapsedSec, $avgPoints, $matchSeed);
-                    if ($sim['finished'] && $botFin === 0) {
-                        return null; // AI 首次冲线，回落写入 SQLite 并检查是否全员冲线
+                $cMs = (int) ($hot['caught'][$pk] ?? 0);
+                if (!empty($r['is_bot'])) {
+                    if ($cMs > 0) {
+                        $pose = $hot['poses'][$pk] ?? RankedTracks::spawnPosition('hider', $slot);
+                        $pose['vx'] = 0.0; $pose['vz'] = 0.0; $pose['anim'] = 'idle';
+                        $pose['disguised'] = false; $pose['prop_type'] = ''; $pose['locked'] = false;
+                    } else {
+                        $pose = RankedTracks::simulateHiderBot($trackId, $pk, $slot, $matchElapsedSec, $avgPoints, $matchSeed, $seekerPose);
+                        $hot['poses'][$pk] = $pose;
                     }
-                    $pose = [
-                        'x' => $sim['x'],
-                        'y' => $sim['y'],
-                        'z' => $sim['z'],
-                        'vx' => $sim['vx'],
-                        'vz' => $sim['vz'],
-                        'yaw' => $sim['yaw'],
-                        'anim' => $sim['anim'],
-                        'progress' => $sim['progress'],
-                        'finished_at_ms' => $botFin,
-                    ];
                 } else {
-                    $pose = $hot['poses'][$pk] ?? ['x' => $startX, 'y' => 0.8, 'z' => 0.0, 'vx' => 0.0, 'vz' => 0.0, 'yaw' => 0.0, 'anim' => 'idle', 'progress' => 0.0, 'finished_at_ms' => 0];
+                    $sp = RankedTracks::spawnPosition('hider', $slot);
+                    $pose = $hot['poses'][$pk] ?? [
+                        'x' => $sp['x'], 'y' => $sp['y'], 'z' => $sp['z'],
+                        'vx' => 0.0, 'vz' => 0.0, 'yaw' => 0.0, 'anim' => 'idle',
+                        'prop_type' => '', 'disguised' => false, 'locked' => false,
+                    ];
                 }
+                $hiderPoses[$pk] = $pose;
+                if ($cMs === 0) {
+                    $aliveHidersForBot[] = array_merge($pose, ['player_key' => $pk]);
+                }
+            }
+
+            // 若猎人为 AI，模拟猎人巡逻与识破；一旦触发抓获或失误扣血，回落 SQLite 持久化
+            if ($botSeekerRow !== null) {
+                $spk = (string) $botSeekerRow['player_key'];
+                $simS = RankedTracks::simulateSeekerBot($trackId, $spk, $matchElapsedSec, $avgPoints, $matchSeed, $aliveHidersForBot);
+                $lastBotCatchMs = (int) ($hot['last_bot_catch_ms'] ?? 0);
+                if ($status === 'seeking' && $simS['caught_key'] !== null && ($nowMs - $lastBotCatchMs) >= 2200) {
+                    return null; // AI 猎人抓获目标，回落写入 SQLite
+                }
+                $prevSPose = $hot['poses'][$spk] ?? [];
+                $swingSeq = (int) ($prevSPose['swing_seq'] ?? 0);
+                if (!empty($simS['whiff_penalty']) && ($nowMs - (int) ($hot['last_bot_whiff_ms'] ?? 0)) > 4000) {
+                    $hot['last_bot_whiff_ms'] = $nowMs;
+                    $swingSeq++;
+                    $curHp = (int) ($hot['seeker_hp'] ?? self::SEEKER_MAX_HP);
+                    if ($curHp > 1) {
+                        $hot['seeker_hp'] = $curHp - 1;
+                    }
+                    $hot['last_event'] = ['text' => '猎人拍错了假道具，短暂眩晕！', 'at_ms' => $nowMs];
+                }
+                $seekerPose = [
+                    'x' => $simS['x'], 'y' => $simS['y'], 'z' => $simS['z'],
+                    'vx' => $simS['vx'], 'vz' => $simS['vz'], 'yaw' => $simS['yaw'],
+                    'anim' => $simS['anim'], 'prop_type' => '', 'disguised' => false, 'locked' => false,
+                    'swing_seq' => $swingSeq,
+                ];
+                $hot['poses'][$spk] = $seekerPose;
+            }
+
+            $playersOut = [];
+            $aliveHidersCount = 0;
+            foreach ($hot['roster'] as $r) {
+                $pk = (string) $r['player_key'];
+                $role = (string) $r['role'];
+                $cMs = (int) ($hot['caught'][$pk] ?? 0);
+                if ($role === 'hider' && $cMs === 0) {
+                    $aliveHidersCount++;
+                }
+                $pose = ($role === 'seeker') ? ($seekerPose ?? RankedTracks::spawnPosition('seeker', 0)) : ($hiderPoses[$pk] ?? RankedTracks::spawnPosition('hider', (int) $r['slot_idx']));
                 $playersOut[] = [
                     'player_key' => $pk,
                     'display_name' => (string) $r['display_name'],
                     'avatar' => $r['avatar'],
-                    'is_bot' => $isBot,
-                    'slot_idx' => $slot,
-                    'x' => (float) $pose['x'],
-                    'y' => (float) $pose['y'],
-                    'z' => (float) $pose['z'],
+                    'is_bot' => !empty($r['is_bot']),
+                    'slot_idx' => (int) $r['slot_idx'],
+                    'role' => $role,
+                    'x' => (float) ($pose['x'] ?? 0.0),
+                    'y' => (float) ($pose['y'] ?? 0.5),
+                    'z' => (float) ($pose['z'] ?? 0.0),
                     'vx' => (float) ($pose['vx'] ?? 0.0),
                     'vz' => (float) ($pose['vz'] ?? 0.0),
-                    'yaw' => (float) $pose['yaw'],
-                    'anim' => (string) $pose['anim'],
-                    'progress' => (float) $pose['progress'],
-                    'finished_at_ms' => (int) ($pose['finished_at_ms'] ?? 0),
+                    'yaw' => (float) ($pose['yaw'] ?? 0.0),
+                    'anim' => (string) ($pose['anim'] ?? 'idle'),
+                    'prop_type' => (string) ($pose['prop_type'] ?? ''),
+                    'disguised' => !empty($pose['disguised']),
+                    'locked' => !empty($pose['locked']),
+                    'caught' => $cMs > 0,
+                    'caught_at_ms' => $cMs,
+                    'catches' => (int) ($hot['catches'][$pk] ?? 0),
+                    'swing_seq' => (int) ($pose['swing_seq'] ?? 0),
                     'finish_rank' => 0,
                     'points_delta' => 0,
                     'points_after' => 1000,
                 ];
             }
 
-            usort($playersOut, static function (array $a, array $b): int {
-                $af = $a['finished_at_ms'] > 0;
-                $bf = $b['finished_at_ms'] > 0;
-                if ($af && $bf) return $a['finished_at_ms'] <=> $b['finished_at_ms'];
-                if ($af !== $bf) return $af ? -1 : 1;
-                return $b['progress'] <=> $a['progress'];
-            });
-            foreach ($playersOut as $i => &$po) {
-                $po['live_rank'] = $i + 1;
+            if ($status === 'seeking' && ($aliveHidersCount === 0 || (int) ($hot['seeker_hp'] ?? self::SEEKER_MAX_HP) <= 0)) {
+                return null; // 胜负已分，回落 SQLite 结算
             }
-            unset($po);
 
             ftruncate($fp, 0);
             rewind($fp);
             fwrite($fp, (string) json_encode($hot, JSON_UNESCAPED_SLASHES));
 
+            $phaseLeftMs = $status === 'hiding'
+                ? max(0, $seekStart - $nowMs)
+                : max(0, $raceEnd - $nowMs);
+
             return [
                 'match_code' => $code,
                 'track_id' => $trackId,
-                'track_name' => (string) ($hot['track_name'] ?? '巅峰赛'),
-                'status' => 'racing',
+                'track_name' => (string) ($hot['track_name'] ?? '糖果小镇'),
+                'status' => $status,
                 'max_players' => (int) ($hot['max_players'] ?? 5),
                 'min_players' => (int) ($hot['min_players'] ?? 2),
                 'auto_start_left_ms' => null,
-                'countdown_left_ms' => 0,
-                'race_elapsed_ms' => $raceStart > 0 ? max(0, $nowMs - $raceStart) : 0,
-                'race_left_ms' => max(0, $raceEnd - $nowMs),
+                'phase_left_ms' => $phaseLeftMs,
+                'match_elapsed_ms' => max(0, $nowMs - $hideStart),
+                'alive_hiders' => $aliveHidersCount,
+                'total_hiders' => max(1, count($playersOut) - 1),
+                'seeker_hp' => (int) ($hot['seeker_hp'] ?? self::SEEKER_MAX_HP),
+                'seeker_max_hp' => self::SEEKER_MAX_HP,
+                'seeker_stun_left_ms' => max(0, (int) ($hot['seeker_stun_until_ms'] ?? 0) - $nowMs),
+                'last_event' => $hot['last_event'] ?? null,
+                'winner_team' => '',
+                'win_reason' => '',
                 'server_ms' => $nowMs,
                 'players' => $playersOut,
             ];
@@ -657,8 +792,9 @@ final class RankedController
     private static function buildAndSaveHotState(array $match, array $ident, ?array $input, int $nowMs): array
     {
         $matchId = (int) $match['id'];
-        $track = RankedTracks::listTracks()[$match['track_id']] ?? RankedTracks::listTracks()['sky_dash'];
-        $goalZ = (float) $track['goalZ'];
+        $tracks = RankedTracks::listTracks();
+        $track = $tracks[$match['track_id']] ?? $tracks['candy_town'];
+        $trackId = (string) $track['id'];
         $path = self::hotFilePathByCode((string) $match['match_code']);
 
         $fp = fopen($path, 'c+');
@@ -669,91 +805,63 @@ final class RankedController
         try {
             $raw = stream_get_contents($fp);
             $hot = (is_string($raw) && $raw !== '') ? (json_decode($raw, true) ?: []) : [];
-            if (!is_array($hot['poses'] ?? null)) {
-                $hot['poses'] = [];
-            }
+            if (!is_array($hot['poses'] ?? null)) $hot['poses'] = [];
+            if (!is_array($hot['caught'] ?? null)) $hot['caught'] = [];
+            if (!is_array($hot['catches'] ?? null)) $hot['catches'] = [];
+            if (!isset($hot['seeker_hp'])) $hot['seeker_hp'] = self::SEEKER_MAX_HP;
 
             $pdo = db();
             $status = (string) $match['status'];
             $countdownAt = (int) $match['countdown_at_ms'];
-            $raceStart = (int) $match['race_start_ms'];
+            $hideStart = (int) $match['race_start_ms'];
             $raceEnd = (int) $match['race_end_ms'];
 
-            // 1. 等待阶段：默认等 5 秒，5 秒内匹配到真人就真人，满 5 秒自动补 AI 到 5 人并立刻发令
+            // 1. 等待阶段：满 5 人或满 5 秒自动补 AI 并分配 1 猎人 + 4 躲藏者开启 15s 躲藏期
             if ($status === 'waiting') {
                 $pdo->prepare('UPDATE ranked_match_players SET last_seen_ms = ? WHERE match_id = ? AND player_key = ?')
                     ->execute([$nowMs, $matchId, $ident['player_key']]);
                 $pdo->prepare('DELETE FROM ranked_match_players WHERE match_id = ? AND is_bot = 0 AND last_seen_ms < ?')
                     ->execute([$matchId, $nowMs - self::STALE_MS]);
                 $cnt = (int) $pdo->query("SELECT COUNT(*) FROM ranked_match_players WHERE match_id = {$matchId}")->fetchColumn();
-                if ($cnt >= self::MAX_PLAYERS) {
-                    $status = 'countdown';
-                    $raceStart = $nowMs + self::COUNTDOWN_MS;
-                    $pdo->prepare("UPDATE ranked_matches SET status = 'countdown', race_start_ms = ?, updated_at = ? WHERE id = ?")
-                        ->execute([$raceStart, utc_now(), $matchId]);
-                } elseif ($cnt >= 1 && $countdownAt > 0 && $nowMs >= $countdownAt) {
-                    self::fillBotsIntoMatch($matchId, $nowMs, self::MAX_PLAYERS);
-                    $status = 'countdown';
-                    $raceStart = $nowMs + self::COUNTDOWN_MS;
-                    $pdo->prepare("UPDATE ranked_matches SET status = 'countdown', race_start_ms = ?, updated_at = ? WHERE id = ?")
-                        ->execute([$raceStart, utc_now(), $matchId]);
+                if ($cnt >= self::MAX_PLAYERS || ($cnt >= 1 && $countdownAt > 0 && $nowMs >= $countdownAt)) {
+                    if ($cnt < self::MAX_PLAYERS) {
+                        self::fillBotsIntoMatch($matchId, $nowMs, self::MAX_PLAYERS);
+                    }
+                    self::assignRolesAndBeginHiding($matchId, $nowMs);
+                    $match = $pdo->query("SELECT * FROM ranked_matches WHERE id = {$matchId}")->fetch();
+                    $status = (string) $match['status'];
+                    $countdownAt = (int) $match['countdown_at_ms'];
+                    $hideStart = (int) $match['race_start_ms'];
+                    $raceEnd = (int) $match['race_end_ms'];
+                    $hot['seeker_hp'] = self::SEEKER_MAX_HP;
+                    $hot['seeker_stun_until_ms'] = 0;
+                    $hot['last_event'] = ['text' => '躲藏开始！15秒后猎人出动', 'at_ms' => $nowMs];
                 }
             }
 
-            // 2. 倒计时 -> 正式发令开跑
-            if ($status === 'countdown' && $raceStart > 0 && $nowMs >= $raceStart) {
-                $status = 'racing';
-                $raceEnd = $raceStart + self::RACE_MAX_MS;
-                $pdo->prepare("UPDATE ranked_matches SET status = 'racing', race_end_ms = ?, updated_at = ? WHERE id = ?")
+            $seekStart = ($hideStart > 0) ? ($hideStart + self::HIDE_PHASE_MS) : $countdownAt;
+
+            // 2. 15 秒躲藏期结束 -> 正式进入 90 秒猎人追捕期
+            if ($status === 'hiding' && $seekStart > 0 && $nowMs >= $seekStart) {
+                $status = 'seeking';
+                if ($raceEnd <= $seekStart) {
+                    $raceEnd = $seekStart + self::SEEK_PHASE_MS;
+                }
+                $pdo->prepare("UPDATE ranked_matches SET status = 'seeking', race_end_ms = ?, updated_at = ? WHERE id = ?")
                     ->execute([$raceEnd, utc_now(), $matchId]);
+                $hot['last_event'] = ['text' => '猎人已出动，小心伪装！', 'at_ms' => $nowMs];
             }
 
-            // 3. 更新当前真人玩家热坐标（只写内存缓存文件，不锁 SQLite）
-            $selfKey = $ident['player_key'];
-            $prevPose = $hot['poses'][$selfKey] ?? [];
-            if ($input !== null) {
-                $px = is_numeric($input['x'] ?? null) ? (float) $input['x'] : (float) ($prevPose['x'] ?? 0);
-                $py = is_numeric($input['y'] ?? null) ? (float) $input['y'] : (float) ($prevPose['y'] ?? 0.9);
-                $pz = is_numeric($input['z'] ?? null) ? (float) $input['z'] : (float) ($prevPose['z'] ?? 0);
-                $yaw = is_numeric($input['yaw'] ?? null) ? (float) $input['yaw'] : (float) ($prevPose['yaw'] ?? 0);
-                $anim = in_array($input['anim'] ?? '', ['idle', 'walk', 'jump', 'roll'], true) ? (string) $input['anim'] : 'idle';
-                $prog = max(0.0, min(1.0, (-$pz) / abs($goalZ)));
-                $finished = !empty($input['finished']) || ($status === 'racing' && $pz <= ($goalZ + 2.2));
-
-                $finMs = (int) ($prevPose['finished_at_ms'] ?? 0);
-                if ($status === 'racing' && $finished && $finMs === 0) {
-                    $finMs = $nowMs;
-                    $prog = 1.0;
-                    $pdo->prepare('UPDATE ranked_match_players SET finished_at_ms = ?, progress = 1.0, last_seen_ms = ? WHERE match_id = ? AND player_key = ? AND finished_at_ms = 0')
-                        ->execute([$finMs, $nowMs, $matchId, $selfKey]);
-                }
-
-                $hot['poses'][$selfKey] = [
-                    'x' => round($px, 2),
-                    'y' => round($py, 2),
-                    'z' => round($pz, 2),
-                    'vx' => round(is_numeric($input['vx'] ?? null) ? (float) $input['vx'] : 0.0, 2),
-                    'vz' => round(is_numeric($input['vz'] ?? null) ? (float) $input['vz'] : 0.0, 2),
-                    'yaw' => round($yaw, 3),
-                    'anim' => $anim,
-                    'progress' => round($prog, 4),
-                    'finished_at_ms' => $finMs,
-                    'last_seen_ms' => $nowMs,
-                ];
-            }
-
-            // 4. 拉取本局全部选手基础信息并模拟 AI 蛋仔实时位置
+            // 3. 拉取本局选手列表
             $rows = $pdo->query(
-                "SELECT player_key, user_id, display_name, avatar_json, is_bot, slot_idx, finished_at_ms, finish_rank, progress, points_delta, points_after
+                "SELECT player_key, user_id, display_name, avatar_json, is_bot, slot_idx, role, prop_type, caught_at_ms, catches, finish_rank, points_delta, points_after
                  FROM ranked_match_players WHERE match_id = {$matchId} ORDER BY slot_idx ASC"
             )->fetchAll();
 
-            // 计算本局真人平均段位分（供 AI 速度按段位自适应）
             $seasonId = (int) $match['season_id'];
             $avgPoints = (int) ($hot['avg_points'] ?? 0);
-            if ($avgPoints <= 0) {
-                $ptsSum = 0;
-                $ptsCnt = 0;
+            if ($avgPoints <= 0 && $rows !== []) {
+                $ptsSum = 0; $ptsCnt = 0;
                 $ptSt = $pdo->prepare('SELECT points FROM ranked_profiles WHERE season_id = ? AND user_id = ? LIMIT 1');
                 foreach ($rows as $rr) {
                     if ((int) $rr['is_bot'] === 0) {
@@ -770,17 +878,214 @@ final class RankedController
                 $avgPoints = $ptsCnt > 0 ? (int) round($ptsSum / $ptsCnt) : 1000;
             }
 
-            $elapsedSec = ($status === 'racing' && $raceStart > 0) ? max(0.0, ($nowMs - $raceStart) / 1000.0) : 0.0;
-            $playersOut = [];
-            $firstFinishMs = 0;
-            $allRacersFinished = (count($rows) > 0);
+            // 同步 DB 中已有的被抓与抓获数到热缓存
+            $selfRole = 'hider';
+            foreach ($rows as $r) {
+                $pk = (string) $r['player_key'];
+                if ((int) $r['caught_at_ms'] > 0) {
+                    $hot['caught'][$pk] = (int) $r['caught_at_ms'];
+                }
+                if ((int) $r['catches'] > 0) {
+                    $hot['catches'][$pk] = max((int) ($hot['catches'][$pk] ?? 0), (int) $r['catches']);
+                }
+                if ($pk === $ident['player_key']) {
+                    $selfRole = (string) $r['role'];
+                }
+            }
+
+            // 4. 更新当前真人上报的姿态
+            $selfKey = $ident['player_key'];
+            $prevPose = $hot['poses'][$selfKey] ?? [];
+            $newHumanAttack = false;
+            if ($input !== null && in_array($status, ['hiding', 'seeking'], true)) {
+                $selfCaught = (int) ($hot['caught'][$selfKey] ?? 0);
+                if ($selfRole === 'seeker' && $status === 'hiding') {
+                    $sp = RankedTracks::spawnPosition('seeker', 0);
+                    $px = $sp['x']; $py = $sp['y']; $pz = $sp['z'];
+                    $vx = 0.0; $vz = 0.0; $yaw = 0.0; $anim = 'idle';
+                    $propType = ''; $disguised = false; $locked = true;
+                } elseif ($selfCaught > 0) {
+                    $px = (float) ($prevPose['x'] ?? 0.0);
+                    $py = (float) ($prevPose['y'] ?? 0.5);
+                    $pz = (float) ($prevPose['z'] ?? 0.0);
+                    $vx = 0.0; $vz = 0.0; $yaw = (float) ($prevPose['yaw'] ?? 0.0);
+                    $anim = 'idle'; $propType = ''; $disguised = false; $locked = false;
+                } else {
+                    $px = is_numeric($input['x'] ?? null) ? max(-24.6, min(24.6, (float) $input['x'])) : (float) ($prevPose['x'] ?? 0.0);
+                    $py = is_numeric($input['y'] ?? null) ? max(0.4, min(12.0, (float) $input['y'])) : (float) ($prevPose['y'] ?? 0.5);
+                    $pz = is_numeric($input['z'] ?? null) ? max(-24.6, min(24.6, (float) $input['z'])) : (float) ($prevPose['z'] ?? 0.0);
+                    $vx = is_numeric($input['vx'] ?? null) ? (float) $input['vx'] : 0.0;
+                    $vz = is_numeric($input['vz'] ?? null) ? (float) $input['vz'] : 0.0;
+                    $yaw = is_numeric($input['yaw'] ?? null) ? (float) $input['yaw'] : 0.0;
+                    $anim = in_array($input['anim'] ?? '', ['idle', 'walk', 'jump', 'roll'], true) ? (string) $input['anim'] : 'idle';
+                    $rawProp = (string) ($input['prop_type'] ?? '');
+                    $propType = ($selfRole === 'hider' && in_array($rawProp, RankedTracks::PROP_TYPES, true)) ? $rawProp : '';
+                    $disguised = ($propType !== '' && !empty($input['disguised']));
+                    $locked = ($selfRole === 'hider' && !empty($input['locked']));
+                }
+
+                $prevAtk = (int) ($prevPose['attack_seq'] ?? 0);
+                $inAtk = max($prevAtk, (int) ($input['attack_seq'] ?? 0));
+                $swingSeq = (int) ($prevPose['swing_seq'] ?? 0);
+                if ($selfRole === 'seeker' && $status === 'seeking' && $inAtk > $prevAtk) {
+                    $newHumanAttack = true;
+                    $swingSeq++;
+                }
+
+                $hot['poses'][$selfKey] = [
+                    'x' => round($px, 2),
+                    'y' => round($py, 2),
+                    'z' => round($pz, 2),
+                    'vx' => round($vx, 2),
+                    'vz' => round($vz, 2),
+                    'yaw' => round($yaw, 3),
+                    'anim' => $anim,
+                    'prop_type' => $propType,
+                    'disguised' => $disguised,
+                    'locked' => $locked,
+                    'attack_seq' => $inAtk,
+                    'swing_seq' => $swingSeq,
+                    'last_seen_ms' => $nowMs,
+                ];
+            }
+
+            // 5. 模拟 AI 躲藏者与 AI 猎人实时位置
+            $matchElapsedSec = ($hideStart > 0 && in_array($status, ['hiding', 'seeking', 'finished'], true))
+                ? max(0.0, ($nowMs - $hideStart) / 1000.0)
+                : 0.0;
+
+            $seekerKey = '';
+            $seekerIsBot = false;
+            $seekerPose = RankedTracks::spawnPosition('seeker', 0);
+            foreach ($rows as $r) {
+                if (($r['role'] ?? '') === 'seeker') {
+                    $seekerKey = (string) $r['player_key'];
+                    $seekerIsBot = ((int) $r['is_bot'] === 1);
+                    if (!$seekerIsBot && isset($hot['poses'][$seekerKey])) {
+                        $seekerPose = $hot['poses'][$seekerKey];
+                    }
+                    break;
+                }
+            }
+
+            $hiderPoses = [];
+            $aliveHidersList = [];
             $humanCount = 0;
+            foreach ($rows as $r) {
+                $pk = (string) $r['player_key'];
+                $isBot = ((int) $r['is_bot'] === 1);
+                if (!$isBot) $humanCount++;
+                if (($r['role'] ?? '') !== 'hider') continue;
+
+                $slot = (int) $r['slot_idx'];
+                $cMs = (int) ($hot['caught'][$pk] ?? 0);
+                if ($isBot) {
+                    if ($status === 'waiting') {
+                        $sp = RankedTracks::spawnPosition('hider', $slot);
+                        $pose = ['x' => $sp['x'], 'y' => $sp['y'], 'z' => $sp['z'], 'vx' => 0.0, 'vz' => 0.0, 'yaw' => 0.0, 'anim' => 'idle', 'prop_type' => '', 'disguised' => false, 'locked' => false];
+                    } elseif ($cMs > 0) {
+                        $pose = $hot['poses'][$pk] ?? RankedTracks::spawnPosition('hider', $slot);
+                        $pose['vx'] = 0.0; $pose['vz'] = 0.0; $pose['anim'] = 'idle'; $pose['disguised'] = false; $pose['prop_type'] = ''; $pose['locked'] = false;
+                    } else {
+                        $pose = RankedTracks::simulateHiderBot($trackId, $pk, $slot, $matchElapsedSec, $avgPoints, $matchId, $seekerPose);
+                        $hot['poses'][$pk] = $pose;
+                    }
+                } else {
+                    $sp = RankedTracks::spawnPosition('hider', $slot);
+                    $pose = $hot['poses'][$pk] ?? ['x' => $sp['x'], 'y' => $sp['y'], 'z' => $sp['z'], 'vx' => 0.0, 'vz' => 0.0, 'yaw' => 0.0, 'anim' => 'idle', 'prop_type' => '', 'disguised' => false, 'locked' => false];
+                }
+                $hiderPoses[$pk] = $pose;
+                if ($cMs === 0) {
+                    $aliveHidersList[$pk] = array_merge($pose, [
+                        'player_key' => $pk,
+                        'display_name' => (string) $r['display_name'],
+                    ]);
+                }
+            }
+
+            // 6. 处理猎人抓捕判定（真人拍击 或 AI 猎人巡逻抓捕）
+            if ($status === 'seeking' && $seekerKey !== '') {
+                if (!$seekerIsBot && $newHumanAttack) {
+                    $sx = (float) ($seekerPose['x'] ?? 0.0);
+                    $sy = (float) ($seekerPose['y'] ?? 0.5);
+                    $sz = (float) ($seekerPose['z'] ?? 20.5);
+
+                    $bestTarget = null;
+                    $bestDist = self::CATCH_RADIUS;
+                    foreach ($aliveHidersList as $hpk => $hp) {
+                        $dy = abs((float) $hp['y'] - $sy);
+                        $d = hypot((float) $hp['x'] - $sx, (float) $hp['z'] - $sz);
+                        if ($dy <= 2.35 && $d <= $bestDist) {
+                            $bestDist = $d;
+                            $bestTarget = $hp;
+                        }
+                    }
+
+                    if ($bestTarget !== null) {
+                        $ck = (string) $bestTarget['player_key'];
+                        $hot['caught'][$ck] = $nowMs;
+                        $hot['catches'][$seekerKey] = (int) ($hot['catches'][$seekerKey] ?? 0) + 1;
+                        unset($aliveHidersList[$ck]);
+                        $pdo->prepare('UPDATE ranked_match_players SET caught_at_ms = ? WHERE match_id = ? AND player_key = ? AND caught_at_ms = 0')
+                            ->execute([$nowMs, $matchId, $ck]);
+                        $pdo->prepare('UPDATE ranked_match_players SET catches = ? WHERE match_id = ? AND player_key = ?')
+                            ->execute([(int) $hot['catches'][$seekerKey], $matchId, $seekerKey]);
+                        $hot['last_event'] = ['text' => '抓获了 ' . $bestTarget['display_name'] . '！', 'at_ms' => $nowMs];
+                    } else {
+                        // 检查是否打到了地图上的静态假道具：若是则扣 1 点生命并减速 1.6 秒防乱打
+                        $nearStaticProp = false;
+                        foreach (RankedTracks::staticPropPositions($trackId) as $spObj) {
+                            if (abs($spObj['y'] - $sy) <= 2.2 && hypot($spObj['x'] - $sx, $spObj['z'] - $sz) <= self::DECOY_RADIUS) {
+                                $nearStaticProp = true;
+                                break;
+                            }
+                        }
+                        if ($nearStaticProp) {
+                            $hot['seeker_hp'] = max(0, (int) ($hot['seeker_hp'] ?? self::SEEKER_MAX_HP) - 1);
+                            $hot['seeker_stun_until_ms'] = $nowMs + 1600;
+                            $hot['last_event'] = ['text' => '打错假道具！猎人生命 -1 并短暂减速', 'at_ms' => $nowMs];
+                        }
+                    }
+                } elseif ($seekerIsBot) {
+                    $simS = RankedTracks::simulateSeekerBot($trackId, $seekerKey, $matchElapsedSec, $avgPoints, $matchId, array_values($aliveHidersList));
+                    $prevSPose = $hot['poses'][$seekerKey] ?? [];
+                    $swingSeq = (int) ($prevSPose['swing_seq'] ?? 0);
+                    $lastBotCatchMs = (int) ($hot['last_bot_catch_ms'] ?? 0);
+                    if ($simS['caught_key'] !== null && isset($aliveHidersList[$simS['caught_key']]) && ($nowMs - $lastBotCatchMs) >= 2200) {
+                        $ck = (string) $simS['caught_key'];
+                        $caughtName = (string) $aliveHidersList[$ck]['display_name'];
+                        $hot['caught'][$ck] = $nowMs;
+                        $hot['last_bot_catch_ms'] = $nowMs;
+                        $hot['catches'][$seekerKey] = (int) ($hot['catches'][$seekerKey] ?? 0) + 1;
+                        $swingSeq++;
+                        unset($aliveHidersList[$ck]);
+                        $pdo->prepare('UPDATE ranked_match_players SET caught_at_ms = ? WHERE match_id = ? AND player_key = ? AND caught_at_ms = 0')
+                            ->execute([$nowMs, $matchId, $ck]);
+                        $pdo->prepare('UPDATE ranked_match_players SET catches = ? WHERE match_id = ? AND player_key = ?')
+                            ->execute([(int) $hot['catches'][$seekerKey], $matchId, $seekerKey]);
+                        $hot['last_event'] = ['text' => '猎人识破并抓获了 ' . $caughtName . '！', 'at_ms' => $nowMs];
+                    }
+                    $seekerPose = [
+                        'x' => $simS['x'], 'y' => $simS['y'], 'z' => $simS['z'],
+                        'vx' => $simS['vx'], 'vz' => $simS['vz'], 'yaw' => $simS['yaw'],
+                        'anim' => $simS['anim'], 'prop_type' => '', 'disguised' => false, 'locked' => false,
+                        'swing_seq' => $swingSeq,
+                    ];
+                    $hot['poses'][$seekerKey] = $seekerPose;
+                }
+            }
+
+            // 7. 组装全部选手输出数据（严格校验皇冠仅赛季第 1 名可佩戴）
+            $playersOut = [];
+            $rosterCache = [];
+            $aliveHidersCount = 0;
+            $totalHiders = 0;
 
             foreach ($rows as $r) {
                 $pk = (string) $r['player_key'];
                 $slot = (int) $r['slot_idx'];
-                $isBot = (int) $r['is_bot'] === 1;
-                $startX = ($slot - 2) * 2.4;
+                $isBot = ((int) $r['is_bot'] === 1);
+                $role = (string) ($r['role'] ?: 'hider');
                 $av = json_decode((string) $r['avatar_json'], true) ?: default_avatar();
                 if ($isBot) {
                     if (($av['accessory'] ?? 'none') === 'crown') $av['accessory'] = 'none';
@@ -788,53 +1093,24 @@ final class RankedController
                     $av = effective_user_avatar($av, $r['user_id'] !== null ? (int) $r['user_id'] : null);
                 }
 
-                if ($isBot) {
-                    $sim = RankedTracks::simulateBotPose((string) $track['id'], $pk, $slot, ($status === 'racing' || $status === 'finished') ? $elapsedSec : 0.0, $avgPoints, $matchId);
-                    $botFinMs = (int) $r['finished_at_ms'];
-                    if ($status === 'racing' && $sim['finished'] && $botFinMs === 0) {
-                        $botFinMs = $nowMs;
-                        $pdo->prepare('UPDATE ranked_match_players SET finished_at_ms = ?, progress = 1.0 WHERE match_id = ? AND player_key = ? AND finished_at_ms = 0')
-                            ->execute([$botFinMs, $matchId, $pk]);
-                    }
-                    if ($botFinMs === 0) {
-                        $allRacersFinished = false;
-                    }
-                    $pose = [
-                        'x' => $sim['x'],
-                        'y' => $sim['y'],
-                        'z' => $sim['z'],
-                        'vx' => $sim['vx'],
-                        'vz' => $sim['vz'],
-                        'yaw' => $sim['yaw'],
-                        'anim' => $sim['anim'],
-                        'progress' => $sim['progress'],
-                        'finished_at_ms' => $botFinMs,
-                    ];
-                } else {
-                    $humanCount++;
-                    $p = $hot['poses'][$pk] ?? [
-                        'x' => $startX,
-                        'y' => 0.8,
-                        'z' => 0.0,
-                        'vx' => 0.0,
-                        'vz' => 0.0,
-                        'yaw' => 0.0,
-                        'anim' => 'idle',
-                        'progress' => (float) $r['progress'],
-                        'finished_at_ms' => (int) $r['finished_at_ms'],
-                        'last_seen_ms' => $nowMs,
-                    ];
-                    $finMs = max((int) $r['finished_at_ms'], (int) ($p['finished_at_ms'] ?? 0));
-                    $p['finished_at_ms'] = $finMs;
-                    if ($finMs === 0 && ($nowMs - (int) ($p['last_seen_ms'] ?? $nowMs)) < self::STALE_MS) {
-                        $allRacersFinished = false;
-                    }
-                    $pose = $p;
+                $cMs = (int) ($hot['caught'][$pk] ?? 0);
+                if ($role === 'hider') {
+                    $totalHiders++;
+                    if ($cMs === 0) $aliveHidersCount++;
                 }
 
-                if ($pose['finished_at_ms'] > 0 && ($firstFinishMs === 0 || $pose['finished_at_ms'] < $firstFinishMs)) {
-                    $firstFinishMs = (int) $pose['finished_at_ms'];
-                }
+                $pose = ($role === 'seeker')
+                    ? ($hot['poses'][$pk] ?? $seekerPose)
+                    : ($hiderPoses[$pk] ?? RankedTracks::spawnPosition('hider', $slot));
+
+                $rosterCache[] = [
+                    'player_key' => $pk,
+                    'display_name' => (string) $r['display_name'],
+                    'avatar' => $av,
+                    'is_bot' => $isBot,
+                    'slot_idx' => $slot,
+                    'role' => $role,
+                ];
 
                 $playersOut[] = [
                     'player_key' => $pk,
@@ -843,108 +1119,96 @@ final class RankedController
                     'avatar' => $av,
                     'is_bot' => $isBot,
                     'slot_idx' => $slot,
-                    'x' => (float) $pose['x'],
-                    'y' => (float) $pose['y'],
-                    'z' => (float) $pose['z'],
+                    'role' => $role,
+                    'x' => (float) ($pose['x'] ?? 0.0),
+                    'y' => (float) ($pose['y'] ?? 0.5),
+                    'z' => (float) ($pose['z'] ?? 0.0),
                     'vx' => (float) ($pose['vx'] ?? 0.0),
                     'vz' => (float) ($pose['vz'] ?? 0.0),
-                    'yaw' => (float) $pose['yaw'],
-                    'anim' => (string) $pose['anim'],
-                    'progress' => (float) $pose['progress'],
-                    'finished_at_ms' => (int) $pose['finished_at_ms'],
+                    'yaw' => (float) ($pose['yaw'] ?? 0.0),
+                    'anim' => (string) ($pose['anim'] ?? 'idle'),
+                    'prop_type' => $cMs > 0 ? '' : (string) ($pose['prop_type'] ?? ''),
+                    'disguised' => $cMs > 0 ? false : !empty($pose['disguised']),
+                    'locked' => $cMs > 0 ? false : !empty($pose['locked']),
+                    'caught' => $cMs > 0,
+                    'caught_at_ms' => $cMs,
+                    'catches' => (int) ($hot['catches'][$pk] ?? 0),
+                    'swing_seq' => (int) ($pose['swing_seq'] ?? 0),
                     'finish_rank' => (int) $r['finish_rank'],
                     'points_delta' => (int) $r['points_delta'],
                     'points_after' => (int) $r['points_after'],
                 ];
             }
 
-            // 5. 实时排序计算当前名次
-            usort($playersOut, static function (array $a, array $b): int {
-                $af = $a['finished_at_ms'] > 0;
-                $bf = $b['finished_at_ms'] > 0;
-                if ($af && $bf) {
-                    return $a['finished_at_ms'] <=> $b['finished_at_ms'];
-                }
-                if ($af !== $bf) {
-                    return $af ? -1 : 1;
-                }
-                return $b['progress'] <=> $a['progress'];
-            });
-            foreach ($playersOut as $idx => &$po) {
-                $po['live_rank'] = $idx + 1;
-            }
-            unset($po);
-
-            // 6. 关门倒计时 & 自动结算（允许提前冲线的玩家观战其余选手直到全员冲线或关门倒计时结束）
-            if ($status === 'racing') {
-                if ($firstFinishMs > 0) {
-                    $closeAt = $firstFinishMs + self::POST_FIRST_FINISH_MS;
-                    if ($raceEnd === 0 || $closeAt < $raceEnd) {
-                        $raceEnd = $closeAt;
-                        $pdo->prepare('UPDATE ranked_matches SET race_end_ms = ? WHERE id = ?')->execute([$raceEnd, $matchId]);
-                    }
-                }
-                $shouldFinish = $allRacersFinished || ($raceEnd > 0 && $nowMs >= $raceEnd);
-                if ($shouldFinish) {
+            // 8. 胜负条件与赛季积分结算
+            $winnerTeam = (string) ($hot['winner_team'] ?? '');
+            $winReason = (string) ($hot['win_reason'] ?? '');
+            if ($status === 'seeking') {
+                $seekerHp = (int) ($hot['seeker_hp'] ?? self::SEEKER_MAX_HP);
+                if ($totalHiders > 0 && $aliveHidersCount === 0) {
                     $status = 'finished';
-                    $playersOut = self::settleMatch($match, $playersOut, $humanCount, $nowMs);
+                    $winnerTeam = 'seeker';
+                    $winReason = '猎人全员抓获，猎人获胜！';
+                } elseif ($seekerHp <= 0) {
+                    $status = 'finished';
+                    $winnerTeam = 'hiders';
+                    $winReason = '猎人失误耗尽生命，躲藏者获胜！';
+                } elseif ($raceEnd > 0 && $nowMs >= $raceEnd) {
+                    $status = 'finished';
+                    $winnerTeam = 'hiders';
+                    $winReason = '追捕时间到，躲藏者存活获胜！';
                 }
+                if ($status === 'finished') {
+                    $hot['winner_team'] = $winnerTeam;
+                    $hot['win_reason'] = $winReason;
+                    $playersOut = self::settlePropHuntMatch($match, $playersOut, $winnerTeam, $humanCount, $nowMs);
+                }
+            } elseif ($status === 'finished') {
+                usort($playersOut, static fn (array $a, array $b): int => ((int) $a['finish_rank'] ?: 99) <=> ((int) $b['finish_rank'] ?: 99));
             }
 
-            // 同步热元数据供零 SQLite 极速通道复用
+            // 9. 持久化热缓存元数据
             $hot['match_id'] = $matchId;
             $hot['avg_points'] = $avgPoints;
             $hot['status'] = $status;
-            $hot['track_id'] = (string) $match['track_id'];
+            $hot['track_id'] = $trackId;
             $hot['track_name'] = (string) $track['name'];
-            $hot['goal_z'] = $goalZ;
-            $hot['race_start_ms'] = $raceStart;
+            $hot['race_start_ms'] = $hideStart;
+            $hot['seek_start_ms'] = $seekStart;
             $hot['race_end_ms'] = $raceEnd;
             $hot['max_players'] = (int) $match['max_players'];
             $hot['min_players'] = (int) $match['min_players'];
-            $hot['roster'] = array_map(static function (array $r): array {
-                $isB = ((int) $r['is_bot'] === 1);
-                $av = json_decode((string) $r['avatar_json'], true) ?: default_avatar();
-                if ($isB) {
-                    if (($av['accessory'] ?? 'none') === 'crown') $av['accessory'] = 'none';
-                } else {
-                    $av = effective_user_avatar($av, $r['user_id'] !== null ? (int) $r['user_id'] : null);
-                }
-                return [
-                    'player_key' => (string) $r['player_key'],
-                    'display_name' => (string) $r['display_name'],
-                    'avatar' => $av,
-                    'is_bot' => $isB,
-                    'slot_idx' => (int) $r['slot_idx'],
-                ];
-            }, $rows);
-            $hot['bot_fin'] = [];
-            foreach ($playersOut as $po) {
-                if (!empty($po['is_bot']) && (int) $po['finished_at_ms'] > 0) {
-                    $hot['bot_fin'][(string) $po['player_key']] = (int) $po['finished_at_ms'];
-                }
-            }
+            $hot['roster'] = $rosterCache;
 
-            // 写回热状态文件
             ftruncate($fp, 0);
             rewind($fp);
             fwrite($fp, (string) json_encode($hot, JSON_UNESCAPED_SLASHES));
 
             $autoStartLeftMs = ($status === 'waiting' && $countdownAt > 0) ? max(0, $countdownAt - $nowMs) : null;
-            $countdownLeftMs = ($status === 'countdown' && $raceStart > 0) ? max(0, $raceStart - $nowMs) : 0;
-            $raceLeftMs = ($status === 'racing' && $raceEnd > 0) ? max(0, $raceEnd - $nowMs) : 0;
+            $phaseLeftMs = match ($status) {
+                'hiding' => max(0, $seekStart - $nowMs),
+                'seeking' => max(0, $raceEnd - $nowMs),
+                default => 0,
+            };
 
             return [
                 'match_code' => (string) $match['match_code'],
-                'track_id' => (string) $match['track_id'],
+                'track_id' => $trackId,
                 'track_name' => (string) $track['name'],
                 'status' => $status,
                 'max_players' => (int) $match['max_players'],
                 'min_players' => (int) $match['min_players'],
                 'auto_start_left_ms' => $autoStartLeftMs,
-                'countdown_left_ms' => $countdownLeftMs,
-                'race_elapsed_ms' => ($status === 'racing' && $raceStart > 0) ? max(0, $nowMs - $raceStart) : 0,
-                'race_left_ms' => $raceLeftMs,
+                'phase_left_ms' => $phaseLeftMs,
+                'match_elapsed_ms' => ($hideStart > 0 && $status !== 'waiting') ? max(0, $nowMs - $hideStart) : 0,
+                'alive_hiders' => $aliveHidersCount,
+                'total_hiders' => max(1, $totalHiders),
+                'seeker_hp' => (int) ($hot['seeker_hp'] ?? self::SEEKER_MAX_HP),
+                'seeker_max_hp' => self::SEEKER_MAX_HP,
+                'seeker_stun_left_ms' => max(0, (int) ($hot['seeker_stun_until_ms'] ?? 0) - $nowMs),
+                'last_event' => $hot['last_event'] ?? null,
+                'winner_team' => $winnerTeam,
+                'win_reason' => $winReason,
                 'server_ms' => $nowMs,
                 'players' => $playersOut,
             ];
@@ -954,12 +1218,41 @@ final class RankedController
         }
     }
 
-    private static function settleMatch(array $match, array $sortedPlayers, int $humanCount, int $nowMs): array
+    private static function settlePropHuntMatch(array $match, array $players, string $winnerTeam, int $humanCount, int $nowMs): array
     {
         $pdo = db();
         $matchId = (int) $match['id'];
         $seasonId = (int) $match['season_id'];
         $now = utc_now();
+
+        // 按阵营胜负与生存时长/抓捕数排序
+        usort($players, static function (array $a, array $b) use ($winnerTeam): int {
+            $aWin = ($winnerTeam === 'seeker' && $a['role'] === 'seeker')
+                || ($winnerTeam === 'hiders' && $a['role'] === 'hider' && !$a['caught']);
+            $bWin = ($winnerTeam === 'seeker' && $b['role'] === 'seeker')
+                || ($winnerTeam === 'hiders' && $b['role'] === 'hider' && !$b['caught']);
+            if ($aWin !== $bWin) {
+                return $aWin ? -1 : 1;
+            }
+            if ($a['role'] !== $b['role']) {
+                return $a['role'] === 'seeker' ? -1 : 1;
+            }
+            if (!$a['caught'] && !$b['caught']) {
+                return $a['slot_idx'] <=> $b['slot_idx'];
+            }
+            if ($a['caught'] !== $b['caught']) {
+                return $a['caught'] ? 1 : -1;
+            }
+            return ((int) $b['caught_at_ms']) <=> ((int) $a['caught_at_ms']); // 坚持越久排名越前
+        });
+
+        // 为被抓的躲藏者记录被抓先后顺序（越晚被抓分越高）
+        $caughtOrder = [];
+        $hiderList = array_values(array_filter($players, static fn (array $p): bool => $p['role'] === 'hider' && $p['caught']));
+        usort($hiderList, static fn (array $a, array $b): int => ((int) $a['caught_at_ms']) <=> ((int) $b['caught_at_ms']));
+        foreach ($hiderList as $i => $hp) {
+            $caughtOrder[(string) $hp['player_key']] = $i + 1; // 1=第一个被抓
+        }
 
         $pdo->beginTransaction();
         try {
@@ -967,26 +1260,44 @@ final class RankedController
             $chk->execute([$nowMs, $now, $matchId]);
             if ($chk->rowCount() === 0) {
                 $pdo->rollBack();
-                return $sortedPlayers;
+                return $players;
             }
 
-            $n = count($sortedPlayers);
-            $table = match (true) {
-                $n >= 5 => [38, 22, 8, -10, -20],
-                $n === 4 => [34, 16, -4, -16],
-                $n === 3 => [30, 8, -14],
-                default => [24, -12],
-            };
-            // 若全为 AI 补位（仅 1 名真人），按训练赛温和系数（0.5x）计入赛季分
-            $scale = ($humanCount >= 2) ? 1.0 : 0.5;
+            $scale = ($humanCount >= 2) ? 1.0 : 0.65;
 
-            foreach ($sortedPlayers as $idx => &$p) {
+            foreach ($players as $idx => &$p) {
                 $rank = $idx + 1;
                 $p['finish_rank'] = $rank;
-                $rawDelta = $table[$idx] ?? -12;
-                if ($p['finished_at_ms'] > 0 && $rawDelta > 0) {
-                    $rawDelta += 4; // 完赛奖励
+                $isWinner = false;
+
+                if ($p['role'] === 'seeker') {
+                    $c = (int) $p['catches'];
+                    if ($winnerTeam === 'seeker') {
+                        $rawDelta = 42;
+                        $isWinner = true;
+                    } else {
+                        $rawDelta = match (true) {
+                            $c >= 3 => 20,
+                            $c === 2 => 6,
+                            $c === 1 => -8,
+                            default => -18,
+                        };
+                    }
+                } else {
+                    if (!$p['caught']) {
+                        $rawDelta = 34;
+                        $isWinner = true;
+                    } else {
+                        $ord = $caughtOrder[(string) $p['player_key']] ?? 1;
+                        $rawDelta = match ($ord) {
+                            4 => 10,
+                            3 => 4,
+                            2 => -6,
+                            default => -14,
+                        };
+                    }
                 }
+
                 $delta = (int) round($rawDelta * $scale);
                 $pointsAfter = 1000;
 
@@ -1002,13 +1313,12 @@ final class RankedController
                     $curPodiums = is_array($prof) ? (int) $prof['podiums'] : 0;
                     $curStreak = is_array($prof) ? (int) $prof['streak'] : 0;
 
-                    // 青铜段位扣分减半保护
                     if ($delta < 0 && $curPts < 1100) {
                         $delta = (int) ceil($delta / 2);
                     }
-                    $newStreak = ($rank === 1) ? ($curStreak + 1) : 0;
-                    if ($rank === 1 && $newStreak >= 2) {
-                        $delta += 4; // 连胜加分
+                    $newStreak = $isWinner ? ($curStreak + 1) : 0;
+                    if ($isWinner && $newStreak >= 2) {
+                        $delta += 4;
                     }
                     $pointsAfter = max(800, $curPts + $delta);
                     $newPeak = max($curPeak, $pointsAfter);
@@ -1030,7 +1340,7 @@ final class RankedController
                         $pointsAfter,
                         $newPeak,
                         $curPlayed + 1,
-                        $curWins + ($rank === 1 ? 1 : 0),
+                        $curWins + ($isWinner ? 1 : 0),
                         $curPodiums + ($rank <= 3 ? 1 : 0),
                         $newStreak,
                         $now,
@@ -1042,18 +1352,18 @@ final class RankedController
                 $p['tier'] = self::tierForPoints($pointsAfter);
 
                 $pdo->prepare(
-                    'UPDATE ranked_match_players SET finish_rank = ?, progress = ?, points_delta = ?, points_after = ? WHERE match_id = ? AND player_key = ?'
-                )->execute([$rank, (float) $p['progress'], $delta, $pointsAfter, $matchId, (string) $p['player_key']]);
+                    'UPDATE ranked_match_players SET finish_rank = ?, points_delta = ?, points_after = ? WHERE match_id = ? AND player_key = ?'
+                )->execute([$rank, $delta, $pointsAfter, $matchId, (string) $p['player_key']]);
             }
             unset($p);
 
             $pdo->commit();
         } catch (Throwable $ex) {
             $pdo->rollBack();
-            zg_log('ranked settle error: ' . $ex->getMessage());
+            zg_log('prop hunt settle error: ' . $ex->getMessage());
         }
 
-        return $sortedPlayers;
+        return $players;
     }
 
     private static function countMatchPlayers(int $matchId, int $nowMs): int
@@ -1101,7 +1411,7 @@ final class RankedController
     private static function genCode(): string
     {
         $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        $s = 'PK';
+        $s = 'PH';
         for ($i = 0; $i < 4; $i++) {
             $s .= $chars[random_int(0, strlen($chars) - 1)];
         }

@@ -4,6 +4,6 @@ import 'package:zengames_app/main.dart';
 void main() {
   testWidgets('ZenGames app renders', (WidgetTester tester) async {
     await tester.pumpWidget(const ZenGamesApp());
-    expect(find.text('ZenGames'), findsOneWidget);
+    expect(find.text('躲猫猫'), findsOneWidget);
   });
 }

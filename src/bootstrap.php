@@ -539,6 +539,11 @@ function is_app_embed(): bool
     return $ua !== '' && str_contains($ua, 'ZenGamesApp');
 }
 
+function is_app_back_bar(): bool
+{
+    return (($_GET['app_back'] ?? '') === '1');
+}
+
 function render(string $view, array $vars = [], string $layout = 'layout'): never
 {
     $user = $vars['user'] ?? current_user();
@@ -548,6 +553,7 @@ function render(string $view, array $vars = [], string $layout = 'layout'): neve
     $vars['csrf'] = csrf_token();
     $vars['isAdmin'] = is_admin($user);
     $vars['embedMode'] = !empty($vars['embedMode']) || is_app_embed();
+    $vars['appBack'] = !empty($vars['appBack']) || is_app_back_bar();
     $vars['pageTitle'] = $vars['title'] ?? site_name();
 
     extract($vars, EXTR_SKIP);

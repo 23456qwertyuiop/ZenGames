@@ -396,6 +396,119 @@ function createNameplateSprite(name) {
 }
 
 // ============================================================================
+// 3D 物件变身躲猫猫（Prop Hunt）共享高精度道具网格工厂（真道具与玩家伪装 100% 同模对齐地面 y=0）
+// ============================================================================
+export const PROP_HUNT_TYPES = [
+  'prop_crate',
+  'prop_barrel',
+  'prop_chair',
+  'prop_bush',
+  'prop_lamp',
+  'prop_mushroom',
+];
+
+export const PROP_HUNT_SPECS = {
+  prop_crate: { hx: 0.56, hy: 0.56, hz: 0.56 },
+  prop_barrel: { hx: 0.48, hy: 0.62, hz: 0.48 },
+  prop_chair: { hx: 0.46, hy: 0.58, hz: 0.46 },
+  prop_bush: { hx: 0.58, hy: 0.68, hz: 0.58 },
+  prop_lamp: { hx: 0.36, hy: 0.98, hz: 0.36 },
+  prop_mushroom: { hx: 0.54, hy: 0.6, hz: 0.54 },
+};
+
+export function buildPropDisguise3D(propType, baseColor = '#e67e22') {
+  const grp = new THREE.Group();
+  const mkMat = (col, rough = 0.45, metal = 0.08, em = '#000000', emI = 0) =>
+    new THREE.MeshStandardMaterial({ color: col, roughness: rough, metalness: metal, emissive: em, emissiveIntensity: emI });
+
+  if (propType === 'prop_barrel') {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.48, 1.2, 20), mkMat(baseColor, 0.38, 0.12));
+    body.position.y = 0.6;
+    const hoopMat = mkMat('#25303b', 0.32, 0.45);
+    const h1 = new THREE.Mesh(new THREE.CylinderGeometry(0.49, 0.49, 0.1, 20), hoopMat);
+    h1.position.y = 0.32;
+    const h2 = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.1, 20), hoopMat);
+    h2.position.y = 0.9;
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 18), mkMat('#ffffff', 0.4));
+    lid.position.y = 1.21;
+    grp.add(body, h1, h2, lid);
+  } else if (propType === 'prop_chair') {
+    const woodMat = mkMat(baseColor, 0.46);
+    const legMat = mkMat('#3f5065', 0.4, 0.2);
+    [[-0.34, -0.34], [0.34, -0.34], [-0.34, 0.34], [0.34, 0.34]].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.5, 10), legMat);
+      leg.position.set(lx, 0.25, lz);
+      grp.add(leg);
+    });
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.12, 0.86), woodMat);
+    seat.position.y = 0.54;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.62, 0.12), woodMat);
+    back.position.set(0, 0.88, 0.37);
+    grp.add(seat, back);
+  } else if (propType === 'prop_bush') {
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.3, 0.42, 14), mkMat('#9c6634', 0.65));
+    pot.position.y = 0.21;
+    const leafMat = mkMat(baseColor, 0.58);
+    const cMain = new THREE.Mesh(new THREE.SphereGeometry(0.56, 18, 16), leafMat);
+    cMain.position.y = 0.84;
+    const cL = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 12), leafMat);
+    cL.position.set(-0.28, 0.68, 0.16);
+    const cR = new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 12), leafMat);
+    cR.position.set(0.28, 0.72, -0.14);
+    grp.add(pot, cMain, cL, cR);
+  } else if (propType === 'prop_lamp') {
+    const poleMat = mkMat('#334155', 0.35, 0.4);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.18, 16), poleMat);
+    base.position.y = 0.09;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.46, 12), poleMat);
+    pole.position.y = 0.9;
+    const globe = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 14), mkMat(baseColor, 0.2, 0.05, baseColor, 0.55));
+    globe.position.y = 1.78;
+    grp.add(base, pole, globe);
+  } else if (propType === 'prop_mushroom') {
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.68, 16), mkMat('#fff7eb', 0.48));
+    stem.position.y = 0.34;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.56, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), mkMat(baseColor, 0.35));
+    cap.position.y = 0.64;
+    grp.add(stem, cap);
+    const dotMat = mkMat('#ffffff', 0.3);
+    [[0.24, 1.0, 0.18], [-0.26, 0.96, -0.15], [0, 1.16, -0.12], [-0.14, 0.92, 0.28]].forEach(([dx, dy, dz]) => {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), dotMat);
+      dot.position.set(dx, dy, dz);
+      grp.add(dot);
+    });
+  } else {
+    // 默认 prop_crate 精致包边礼盒/木箱
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.08, 1.08, 1.08), mkMat(baseColor, 0.44));
+    box.position.y = 0.54;
+    const bandMat = mkMat('#fff6e5', 0.4);
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.16, 1.12), bandMat);
+    b1.position.y = 0.54;
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.12, 1.12), bandMat);
+    b2.position.y = 0.54;
+    grp.add(box, b1, b2);
+  }
+
+  grp.traverse((ch) => {
+    if (ch.isMesh) {
+      ch.castShadow = true;
+      ch.receiveShadow = true;
+    }
+  });
+  return grp;
+}
+
+function buildHunterRing3D() {
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.66, 0.055, 10, 28),
+    new THREE.MeshBasicMaterial({ color: '#e04f3e' })
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.07;
+  return ring;
+}
+
+// ============================================================================
 // 共享 3D 场景对象网格工厂（供游玩引擎与编辑器复用）
 // ============================================================================
 const gltfLoader = new GLTFLoader();
@@ -408,7 +521,9 @@ export function createSceneObject3D(def, onModelLoaded) {
   const scl = Array.isArray(def.scale) ? def.scale : [1, 1, 1];
 
   let obj;
-  if (type === 'sphere') {
+  if (type.startsWith('prop_')) {
+    obj = buildPropDisguise3D(type, color);
+  } else if (type === 'sphere') {
     obj = new THREE.Mesh(
       new THREE.SphereGeometry(0.5, 24, 18),
       new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.1 })
@@ -605,6 +720,12 @@ export class ZenRuntime {
     this.lastTs = 0;
     this.localAnim = 'idle';
     this.spectateKey = null;
+    this.propRole = 'hider';
+    this.propDisguise = '';
+    this.propLocked = false;
+    this.propCaught = false;
+    this.speedScale = 1.0;
+    this.attackRings3D = [];
     this.remotePeers3D = new Map();
     this.remotePeers2D = new Map();
 
@@ -685,6 +806,114 @@ export class ZenRuntime {
     if (this.avatar3D && this.avatar3D.userData.parts) {
       this.avatar3D.userData.parts.headGroup.visible = (!!this.spectateKey || this.cameraMode !== 'first_person');
     }
+  }
+
+  setPropRole(role) {
+    this.propRole = role === 'seeker' ? 'seeker' : 'hider';
+    if (this.propRole === 'seeker') {
+      this.setDisguise('');
+      this.propLocked = false;
+    }
+    if (this.localHunterRing3D) {
+      this.localHunterRing3D.visible = (this.propRole === 'seeker' && !this.propCaught);
+    }
+  }
+
+  setSpeedScale(mult) {
+    this.speedScale = Math.max(0.2, Math.min(2.0, Number(mult) || 1.0));
+  }
+
+  setDisguise(propType) {
+    const clean = PROP_HUNT_TYPES.includes(propType) ? propType : '';
+    if (this.propDisguise === clean) return clean;
+    this.propDisguise = clean;
+    if (this.localDisguiseGroup3D) {
+      this.localDisguiseGroup3D.clear();
+      if (clean) {
+        const pal = this.sceneData.propPalette || {};
+        const mesh = buildPropDisguise3D(clean, pal[clean] || '#e67e22');
+        this.localDisguiseGroup3D.add(mesh);
+      }
+    }
+    this._syncLocalAvatarVisibility();
+    if (clean) this.audio.play('bounce');
+    return clean;
+  }
+
+  morphNearestOrNextProp() {
+    if (this.propRole !== 'hider' || this.propCaught) return { propType: '', copied: false };
+    let bestType = '';
+    let bestDist = 3.8;
+    if (this.mode === '3d' && this.runtimeItems3D) {
+      for (const it of this.runtimeItems3D) {
+        const t = it.def?.type || '';
+        if (!t.startsWith('prop_')) continue;
+        const d = Math.hypot(this.playerPos.x - it.mesh.position.x, this.playerPos.z - it.mesh.position.z);
+        const dy = Math.abs(this.playerPos.y - it.mesh.position.y);
+        if (dy < 1.6 && d < bestDist && t !== this.propDisguise) {
+          bestDist = d;
+          bestType = t;
+        }
+      }
+    }
+    if (bestType) {
+      this.setDisguise(bestType);
+      return { propType: bestType, copied: true };
+    }
+    const curIdx = PROP_HUNT_TYPES.indexOf(this.propDisguise);
+    const nextType = PROP_HUNT_TYPES[(curIdx + 1) % PROP_HUNT_TYPES.length];
+    this.setDisguise(nextType);
+    return { propType: nextType, copied: false };
+  }
+
+  togglePropLock(forceVal) {
+    if (this.propRole !== 'hider' || this.propCaught) {
+      this.propLocked = false;
+      return false;
+    }
+    const next = typeof forceVal === 'boolean' ? forceVal : !this.propLocked;
+    this.propLocked = next;
+    if (next) {
+      const snap = Math.PI / 4;
+      this.playerYaw = Math.round(this.playerYaw / snap) * snap;
+      if (this.playerVel) {
+        this.playerVel.x = 0;
+        this.playerVel.z = 0;
+      }
+    }
+    return this.propLocked;
+  }
+
+  setPropCaught(caught) {
+    this.propCaught = !!caught;
+    if (this.propCaught) {
+      this.propLocked = false;
+    }
+    this._syncLocalAvatarVisibility();
+  }
+
+  _syncLocalAvatarVisibility() {
+    if (!this.avatar3D) return;
+    const disguised = !!(this.propDisguise && this.propRole === 'hider');
+    this.avatar3D.visible = !this.propCaught && !disguised;
+    if (this.localDisguiseGroup3D) {
+      this.localDisguiseGroup3D.visible = !this.propCaught && disguised;
+    }
+    if (this.localHunterRing3D) {
+      this.localHunterRing3D.visible = !this.propCaught && this.propRole === 'seeker';
+    }
+  }
+
+  spawnAttackRing(x, y, z, color = '#e04f3e') {
+    if (this.mode !== '3d' || !this.scene) return;
+    const mesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 0.72, 28),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, y + 0.18, z);
+    this.scene.add(mesh);
+    this.attackRings3D.push({ mesh, age: 0, dur: 0.34 });
   }
 
   syncWorldClock(sec) {
@@ -899,6 +1128,12 @@ export class ZenRuntime {
     const avScale = Number(avCfg.scale ?? 1.0);
     this.avatar3D.scale.setScalar(avScale);
     this.scene.add(this.avatar3D);
+    this.localDisguiseGroup3D = new THREE.Group();
+    this.localDisguiseGroup3D.visible = false;
+    this.scene.add(this.localDisguiseGroup3D);
+    this.localHunterRing3D = buildHunterRing3D();
+    this.localHunterRing3D.visible = false;
+    this.scene.add(this.localHunterRing3D);
     if (this.cameraMode === 'first_person' && this.avatar3D.userData.parts) {
       this.avatar3D.userData.parts.headGroup.visible = false;
     }
@@ -945,7 +1180,11 @@ export class ZenRuntime {
 
     dom.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' && e.button === 0) {
-        if (document.pointerLockElement !== dom && typeof dom.requestPointerLock === 'function') {
+        if (document.pointerLockElement === dom) {
+          this.callbacks.onPrimaryAction?.();
+          return;
+        }
+        if (typeof dom.requestPointerLock === 'function') {
           try {
             const p = dom.requestPointerLock();
             if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -1032,10 +1271,11 @@ export class ZenRuntime {
     if (this.rollTimer > 0) this.rollTimer = Math.max(0, this.rollTimer - dt);
     if (this.rollCooldown > 0) this.rollCooldown = Math.max(0, this.rollCooldown - dt);
 
-    // 2. 玩家移动输入（融合键盘 + 360° 模拟摇杆 + 翻滚冲刺，起跑锁定期间禁止前冲）
-    let ix = this.movementLocked ? 0 : this.joy.x;
-    let iz = this.movementLocked ? 0 : this.joy.y;
-    if (!this.movementLocked) {
+    // 2. 玩家移动输入（融合键盘 + 360° 模拟摇杆 + 翻滚冲刺 + 躲猫猫原位锁定）
+    const lockMove = this.movementLocked || this.propLocked || this.propCaught;
+    let ix = lockMove ? 0 : this.joy.x;
+    let iz = lockMove ? 0 : this.joy.y;
+    if (!lockMove) {
       if (this._isPressed('up')) iz -= 1;
       if (this._isPressed('down')) iz += 1;
       if (this._isPressed('left')) ix -= 1;
@@ -1043,8 +1283,9 @@ export class ZenRuntime {
     }
 
     let moving = false;
-    const isRolling = this.rollTimer > 0 && !this.movementLocked;
+    const isRolling = this.rollTimer > 0 && !lockMove;
     const mag = Math.hypot(ix, iz);
+    const spdScale = this.speedScale || 1.0;
     if (mag > 0.08) {
       const clampedMag = Math.min(1, mag);
       ix /= mag;
@@ -1053,7 +1294,7 @@ export class ZenRuntime {
       const cos = Math.cos(this.camYaw);
       const wx = ix * cos + iz * sin;
       const wz = -ix * sin + iz * cos;
-      const spd = isRolling ? this.rollBoost : (this.moveSpeed * clampedMag);
+      const spd = (isRolling ? this.rollBoost : (this.moveSpeed * clampedMag)) * spdScale;
       this.playerVel.x = wx * spd + this.knockVel.x;
       this.playerVel.z = wz * spd + this.knockVel.z;
       this.playerYaw = Math.atan2(-wx, -wz);
@@ -1061,8 +1302,8 @@ export class ZenRuntime {
     } else if (isRolling) {
       const fx = -Math.sin(this.playerYaw);
       const fz = -Math.cos(this.playerYaw);
-      this.playerVel.x = fx * this.rollBoost + this.knockVel.x;
-      this.playerVel.z = fz * this.rollBoost + this.knockVel.z;
+      this.playerVel.x = fx * this.rollBoost * spdScale + this.knockVel.x;
+      this.playerVel.z = fz * this.rollBoost * spdScale + this.knockVel.z;
       moving = true;
     } else {
       this.playerVel.x = this.playerVel.x * Math.max(0, 1 - dt * 12) + this.knockVel.x;
@@ -1075,7 +1316,11 @@ export class ZenRuntime {
     else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     if (this.jumpBuffer > 0) this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
 
-    if (!this.movementLocked && this.coyoteTimer > 0 && (this.jumpBuffer > 0 || this._isPressed('jump'))) {
+    if (!this.movementLocked && !this.propCaught && this.coyoteTimer > 0 && (this.jumpBuffer > 0 || this._isPressed('jump'))) {
+      if (this.propLocked) {
+        this.propLocked = false;
+        this.callbacks.onLockChanged?.(false);
+      }
       this.playerVel.y = this.jumpForce;
       this.grounded = false;
       this.coyoteTimer = 0;
@@ -1108,6 +1353,9 @@ export class ZenRuntime {
         hx = 0.5; hy = 1.6; hz = 0.5; cy = it.mesh.position.y + 1.6;
       } else if (def.type === 'npc') {
         hx = 0.6; hy = 1.1; hz = 0.6; cy = it.mesh.position.y + 1.0;
+      } else if (PROP_HUNT_SPECS[def.type]) {
+        const ps = PROP_HUNT_SPECS[def.type];
+        hx = ps.hx; hy = ps.hy; hz = ps.hz; cy = it.mesh.position.y + ps.hy;
       }
 
       const cx = it.mesh.position.x;
@@ -1200,8 +1448,8 @@ export class ZenRuntime {
       }
 
       if (overlapX && overlapZ && overlapY) {
-        // 优先判断是否落在平台顶面
-        if (prevY >= topY - 0.35 && this.playerVel.y <= 0) {
+        // 优先判断是否落在平台顶面（0.42 顺滑跨阶容差，支持免跳直上阶梯）
+        if (prevY >= topY - 0.42 && this.playerVel.y <= 0) {
           this.playerPos.y = topY;
           this.playerVel.y = 0;
           this.grounded = true;
@@ -1248,9 +1496,30 @@ export class ZenRuntime {
       this.playerVel.set(0, 0, 0);
     }
 
-    // 4. 更新统一角色姿态、蛋仔摇摆行走与翻滚冲刺动画
+    // 4. 更新统一角色姿态、伪装道具与抓捕特效环
     this.avatar3D.position.copy(this.playerPos);
     this.avatar3D.rotation.y = this.playerYaw;
+    if (this.localDisguiseGroup3D) {
+      this.localDisguiseGroup3D.position.copy(this.playerPos);
+      this.localDisguiseGroup3D.rotation.y = this.playerYaw;
+    }
+    if (this.localHunterRing3D) {
+      this.localHunterRing3D.position.set(this.playerPos.x, this.playerPos.y + 0.06, this.playerPos.z);
+    }
+    for (let ri = this.attackRings3D.length - 1; ri >= 0; ri--) {
+      const r = this.attackRings3D[ri];
+      r.age += dt;
+      const u = Math.min(1, r.age / r.dur);
+      const sc = 0.55 + u * 3.9;
+      r.mesh.scale.set(sc, sc, 1);
+      r.mesh.material.opacity = 0.85 * (1 - u);
+      if (r.age >= r.dur) {
+        this.scene.remove(r.mesh);
+        r.mesh.geometry.dispose();
+        r.mesh.material.dispose();
+        this.attackRings3D.splice(ri, 1);
+      }
+    }
     this.localAnim = isRolling ? 'roll' : (!this.grounded ? 'jump' : (moving ? 'walk' : 'idle'));
     const parts = this.avatar3D.userData.parts;
     if (parts) {
@@ -1337,12 +1606,13 @@ export class ZenRuntime {
       }
     });
 
-    // 远端角色之间防穿模分离
+    // 远端角色之间防穿模分离（跳过已被抓出局角色）
+    const livePeers = peerArr.filter((pr) => pr.group.visible);
     const minPeerDist = 0.96;
-    for (let i = 0; i < peerArr.length; i++) {
-      for (let j = i + 1; j < peerArr.length; j++) {
-        const pa = peerArr[i].group.position;
-        const pb = peerArr[j].group.position;
+    for (let i = 0; i < livePeers.length; i++) {
+      for (let j = i + 1; j < livePeers.length; j++) {
+        const pa = livePeers[i].group.position;
+        const pb = livePeers[j].group.position;
         if (Math.abs(pa.y - pb.y) > 1.5) continue;
         const dx = pa.x - pb.x;
         const dz = pa.z - pb.z;
@@ -1358,8 +1628,8 @@ export class ZenRuntime {
     }
 
     // 本地玩家与远端角色柔和碰撞推离（杜绝穿模）
-    if (!this.movementLocked) {
-      for (const peer of peerArr) {
+    if (!this.movementLocked && !this.propCaught && !this.propLocked) {
+      for (const peer of livePeers) {
         const pp = peer.group.position;
         if (Math.abs(this.playerPos.y - pp.y) > 1.55) continue;
         const dx = this.playerPos.x - pp.x;
@@ -1372,6 +1642,7 @@ export class ZenRuntime {
           this.playerPos.x += nx * push;
           this.playerPos.z += nz * push;
           this.avatar3D.position.copy(this.playerPos);
+          if (this.localDisguiseGroup3D) this.localDisguiseGroup3D.position.copy(this.playerPos);
         }
       }
     }
@@ -1725,25 +1996,39 @@ export class ZenRuntime {
     };
   }
 
-  syncRemotePlayers(players, selfKey) {
+  syncRemotePlayers(players, selfKey, matchFinished = false) {
     const activeKeys = new Set();
     const list = Array.isArray(players) ? players : [];
+    const propPal = this.sceneData.propPalette || {};
 
     if (this.mode === '3d' && this.scene) {
       list.forEach((p) => {
         if (!p || p.player_key === selfKey) return;
         activeKeys.add(p.player_key);
         let peer = this.remotePeers3D.get(p.player_key);
+        const labelTxt = p.role === 'seeker' ? `猎人 · ${p.display_name}` : p.display_name;
         if (!peer) {
-          const grp = buildZenAvatar3D(p.avatar || {});
-          const plate = createNameplateSprite(p.display_name);
-          grp.add(plate);
-          grp.position.set(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0);
-          grp.rotation.y = Number(p.yaw) || 0;
-          this.scene.add(grp);
+          const holder = new THREE.Group();
+          const avRoot = buildZenAvatar3D(p.avatar || {});
+          const propHolder = new THREE.Group();
+          propHolder.visible = false;
+          const hunterRing = buildHunterRing3D();
+          hunterRing.visible = (p.role === 'seeker');
+          const plate = createNameplateSprite(labelTxt);
+          holder.add(avRoot, propHolder, hunterRing, plate);
+          holder.userData.parts = avRoot.userData.parts;
+          holder.position.set(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0);
+          holder.rotation.y = Number(p.yaw) || 0;
+          this.scene.add(holder);
           peer = {
-            group: grp,
+            group: holder,
+            avRoot,
+            propHolder,
+            hunterRing,
             plate,
+            propType: '',
+            role: p.role || '',
+            swingSeq: Number(p.swing_seq) || 0,
             targetPos: new THREE.Vector3(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0),
             vx: Number(p.vx) || 0,
             vz: Number(p.vz) || 0,
@@ -1761,6 +2046,33 @@ export class ZenRuntime {
           peer.targetYaw = Number(p.yaw) || 0;
           peer.anim = p.anim || 'idle';
         }
+
+        // 更新猎人光环与攻击波特效
+        const isSeeker = p.role === 'seeker';
+        peer.hunterRing.visible = isSeeker;
+        const newSwing = Number(p.swing_seq) || 0;
+        if (newSwing > peer.swingSeq) {
+          peer.swingSeq = newSwing;
+          this.spawnAttackRing(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, '#e04f3e');
+        }
+
+        // 更新躲藏者伪装模型与被抓隐藏态
+        const isCaught = !!p.caught;
+        peer.group.visible = !isCaught;
+        const wantProp = (!isSeeker && p.disguised && PROP_HUNT_TYPES.includes(p.prop_type)) ? p.prop_type : '';
+        if (peer.propType !== wantProp) {
+          peer.propType = wantProp;
+          peer.propHolder.clear();
+          if (wantProp) {
+            peer.propHolder.add(buildPropDisguise3D(wantProp, propPal[wantProp] || '#e67e22'));
+          }
+        }
+        peer.avRoot.visible = !wantProp;
+        peer.propHolder.visible = !!wantProp;
+
+        // 躲猫猫核心防作弊：猎人视角绝不能看到存活躲藏者头顶名牌！队友与观战视角正常可见
+        const viewerIsLiveSeeker = (this.propRole === 'seeker' && !matchFinished);
+        peer.plate.visible = isSeeker ? true : !viewerIsLiveSeeker;
       });
 
       this.remotePeers3D.forEach((peer, key) => {

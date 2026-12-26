@@ -137,6 +137,9 @@ if (cfgEl && host) {
       const sp = fsBtn.querySelector('span');
       if (sp) sp.textContent = active ? '退出' : '全屏';
     }
+    try {
+      window.ZenAppBridge?.postMessage(JSON.stringify({ type: 'fullscreen', active }));
+    } catch (_) {}
     window.setTimeout(() => window.dispatchEvent(new Event('resize')), 60);
   }
 
@@ -204,10 +207,10 @@ if (cfgEl && host) {
 
     if (joyBase && joyKnob) {
       let joyPtrId = null;
-      const maxRadius = 42;
 
       const updateJoy = (clientX, clientY) => {
         const rect = joyBase.getBoundingClientRect();
+        const maxRadius = Math.max(28, rect.width * 0.34);
         const cx = rect.left + rect.width * 0.5;
         const cy = rect.top + rect.height * 0.5;
         let dx = clientX - cx;
