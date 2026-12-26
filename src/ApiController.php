@@ -121,6 +121,9 @@ final class ApiController
         $user = self::requireUserJson();
         $body = json_body();
         $avatar = normalize_avatar($body['avatar'] ?? $body);
+        if ($avatar['accessory'] === 'crown' && !user_can_wear_crown((int) $user['id'])) {
+            json_response(['ok' => false, 'error' => '皇冠仅当前赛季第 1 名可佩戴'], 403);
+        }
         db()->prepare('UPDATE users SET avatar_json = ?, updated_at = ? WHERE id = ?')
             ->execute([json_encode($avatar, JSON_UNESCAPED_SLASHES), utc_now(), (int) $user['id']]);
         json_response(['ok' => true, 'avatar' => $avatar]);

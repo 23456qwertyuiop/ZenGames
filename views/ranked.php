@@ -59,12 +59,8 @@ $nextPts = $tier['next'] ?? null;
 
         <div class="rk-queue-actions">
           <button type="button" class="btn btn-primary rk-play-btn" id="rk-queue-btn" data-testid="ranked-queue-btn">
-            <?= zg_icon('play', 18) ?><span>开始巅峰匹配（2–5人）</span>
+            <?= zg_icon('play', 18) ?><span>开始巅峰赛</span>
           </button>
-          <form class="mp-code-form" id="rk-join-code-form">
-            <input type="text" id="rk-join-code-input" maxlength="8" placeholder="对局码" aria-label="对局码">
-            <button type="submit" class="btn btn-tonal btn-sm">加入</button>
-          </form>
         </div>
 
         <?php if ($user === null): ?>
@@ -104,7 +100,6 @@ $nextPts = $tier['next'] ?? null;
       <div class="stage-title-wrap">
         <span class="badge badge-mode">巅峰赛</span>
         <strong class="stage-title" id="rk-arena-track">云端竞速赛</strong>
-        <code id="rk-arena-code">—</code>
       </div>
       <div class="stage-controls">
         <button type="button" class="btn btn-tonal btn-sm" id="rk-cam-btn">
@@ -134,19 +129,15 @@ $nextPts = $tier['next'] ?? null;
         </div>
       </div>
 
-      <!-- 等待匹配浮层 -->
+      <!-- 5秒备赛集结浮层 -->
       <div class="rk-overlay" id="rk-wait-overlay" hidden>
         <div class="rk-modal-card">
           <div class="rk-modal-head">
-            <strong id="rk-wait-title">匹配中（1/5）</strong>
-            <code id="rk-wait-code">—</code>
+            <strong id="rk-wait-title">1 / 5</strong>
+            <span class="badge badge-mode" id="rk-wait-sec">5s</span>
           </div>
           <div class="rk-slots-grid" id="rk-slots-grid"></div>
-          <div class="rk-modal-sub" id="rk-wait-sub">2–5 人可开赛</div>
           <div class="rk-modal-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="rk-start-now-btn" hidden>立即开赛</button>
-            <button type="button" class="btn btn-tonal btn-sm" id="rk-fill-bots-btn" data-testid="ranked-fill-bots">补 AI 对手开赛</button>
-            <button type="button" class="btn btn-outline btn-sm" id="rk-copy-code-btn">复制对局码</button>
             <button type="button" class="btn btn-quiet-danger btn-sm" id="rk-cancel-queue-btn">取消</button>
           </div>
         </div>
@@ -155,6 +146,14 @@ $nextPts = $tier['next'] ?? null;
       <!-- 3-2-1-GO 倒计时 -->
       <div class="rk-countdown-banner" id="rk-countdown-banner" hidden>
         <span id="rk-countdown-num">3</span>
+      </div>
+
+      <!-- 个人冲线后观战视角切换条 -->
+      <div class="rk-spectate-bar" id="rk-spectate-bar" hidden data-testid="ranked-spectate-bar">
+        <span class="badge badge-status-published">已冲线</span>
+        <button type="button" class="btn btn-tonal btn-xs" id="rk-spec-prev" aria-label="上一位">◀</button>
+        <strong id="rk-spec-name">观战中</strong>
+        <button type="button" class="btn btn-tonal btn-xs" id="rk-spec-next" aria-label="下一位">▶</button>
       </div>
 
       <!-- 结算领奖台 -->

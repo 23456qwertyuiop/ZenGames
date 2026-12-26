@@ -6,10 +6,10 @@ final class RankedController
     private const MAX_PLAYERS = 5;
     private const MIN_PLAYERS = 2;
     private const STALE_MS = 18000;
-    private const AUTO_START_DELAY_MS = 15000;
-    private const COUNTDOWN_MS = 3500;
+    private const AUTO_FILL_DELAY_MS = 5000;
+    private const COUNTDOWN_MS = 3000;
     private const RACE_MAX_MS = 95000;
-    private const POST_FIRST_FINISH_MS = 22000;
+    private const POST_FIRST_FINISH_MS = 20000;
 
     private static function nowMs(): int
     {
@@ -190,8 +190,8 @@ final class RankedController
             'rankedBootstrap' => $bootstrap,
             'nav' => 'ranked',
             'extraScripts' => [
-                ['src' => '/assets/engine.js?v=6', 'type' => 'module'],
-                ['src' => '/assets/ranked.js?v=6', 'type' => 'module'],
+                ['src' => '/assets/engine.js?v=7', 'type' => 'module'],
+                ['src' => '/assets/ranked.js?v=7', 'type' => 'module'],
             ],
         ]);
     }
@@ -264,10 +264,11 @@ final class RankedController
         if ($match === null) {
             $code = self::genCode();
             $trackId = RankedTracks::pickRandomTrackId();
+            $autoFillAt = $nowMs + self::AUTO_FILL_DELAY_MS;
             $pdo->prepare(
-                'INSERT INTO ranked_matches (match_code, season_id, track_id, status, max_players, min_players, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-            )->execute([$code, (int) $season['id'], $trackId, 'waiting', self::MAX_PLAYERS, self::MIN_PLAYERS, $now, $now]);
+                'INSERT INTO ranked_matches (match_code, season_id, track_id, status, max_players, min_players, countdown_at_ms, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$code, (int) $season['id'], $trackId, 'waiting', self::MAX_PLAYERS, self::MIN_PLAYERS, $autoFillAt, $now, $now]);
             $matchId = (int) $pdo->lastInsertId();
             $match = $pdo->query("SELECT * FROM ranked_matches WHERE id = {$matchId}")->fetch();
         }
@@ -296,15 +297,15 @@ final class RankedController
             $nowMs,
         ]);
 
-        // 2人起开启自动开赛倒计时，满5人立即进入3.5秒发令倒计时
+        // 满 5 名真人立即发令；否则保持 5 秒自动补 AI 倒计时
         $totalNow = self::countMatchPlayers($matchId, $nowMs);
         if ($totalNow >= self::MAX_PLAYERS) {
             $startMs = $nowMs + self::COUNTDOWN_MS;
             $pdo->prepare("UPDATE ranked_matches SET status = 'countdown', countdown_at_ms = ?, race_start_ms = ?, updated_at = ? WHERE id = ?")
                 ->execute([$nowMs, $startMs, $now, $matchId]);
-        } elseif ($totalNow >= self::MIN_PLAYERS && (int) $match['countdown_at_ms'] === 0) {
+        } elseif ((int) $match['countdown_at_ms'] === 0) {
             $pdo->prepare('UPDATE ranked_matches SET countdown_at_ms = ?, updated_at = ? WHERE id = ?')
-                ->execute([$nowMs + self::AUTO_START_DELAY_MS, $now, $matchId]);
+                ->execute([$nowMs + self::AUTO_FILL_DELAY_MS, $now, $matchId]);
         }
 
         $match = $pdo->query("SELECT * FROM ranked_matches WHERE id = {$matchId}")->fetch();
@@ -343,30 +344,20 @@ final class RankedController
         json_response(['ok' => true, 'race_start_ms' => $startMs]);
     }
 
-    public static function fillBots(): never
+    private static function fillBotsIntoMatch(int $matchId, int $nowMs, int $targetPlayers = self::MAX_PLAYERS): int
     {
-        $body = json_body();
-        self::requireCsrf($body);
-        $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($body['match_code'] ?? '')) ?: '');
         $pdo = db();
-        $st = $pdo->prepare('SELECT * FROM ranked_matches WHERE match_code = ? LIMIT 1');
-        $st->execute([$code]);
-        $match = $st->fetch();
-        if (!is_array($match) || $match['status'] !== 'waiting') {
-            json_response(['ok' => false, 'error' => '对局不在等待状态'], 400);
-        }
-
-        $matchId = (int) $match['id'];
-        $nowMs = self::nowMs();
         $curPlayers = $pdo->query("SELECT slot_idx FROM ranked_match_players WHERE match_id = {$matchId}")->fetchAll(PDO::FETCH_COLUMN);
         $usedSlots = array_map('intval', $curPlayers);
-        $target = max(4, min(self::MAX_PLAYERS, count($usedSlots) + 3));
+        $target = max(self::MIN_PLAYERS, min(self::MAX_PLAYERS, $targetPlayers));
 
+        // 皇冠仅当前赛季第 1 名可佩戴，AI 严禁佩戴皇冠
         $botPresets = [
-            ['name' => '星光', 'torso' => '#f5b301', 'head' => '#fff0c2', 'arm' => '#f7c948', 'leg' => '#8f5c00', 'acc' => 'crown'],
+            ['name' => '星光', 'torso' => '#f5b301', 'head' => '#fff0c2', 'arm' => '#f7c948', 'leg' => '#8f5c00', 'acc' => 'halo'],
             ['name' => '疾风', 'torso' => '#0f7661', 'head' => '#f5cfa0', 'arm' => '#1fa36b', 'leg' => '#0a261f', 'acc' => 'cap'],
-            ['name' => '晨曦', 'torso' => '#a83254', 'head' => '#ffe0e8', 'arm' => '#d94d74', 'leg' => '#3e0018', 'acc' => 'halo'],
+            ['name' => '晨曦', 'torso' => '#a83254', 'head' => '#ffe0e8', 'arm' => '#d94d74', 'leg' => '#3e0018', 'acc' => 'none'],
             ['name' => '逐浪', 'torso' => '#6750a4', 'head' => '#f0e6ff', 'arm' => '#846bc9', 'leg' => '#21005d', 'acc' => 'backpack'],
+            ['name' => '青云', 'torso' => '#2b86e6', 'head' => '#f5cfa0', 'arm' => '#5aa2f0', 'leg' => '#243447', 'acc' => 'cap'],
         ];
         shuffle($botPresets);
 
@@ -399,12 +390,31 @@ final class RankedController
             ]);
             $usedSlots[] = $slot;
         }
+        return count($usedSlots);
+    }
+
+    public static function fillBots(): never
+    {
+        $body = json_body();
+        self::requireCsrf($body);
+        $code = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($body['match_code'] ?? '')) ?: '');
+        $pdo = db();
+        $st = $pdo->prepare('SELECT * FROM ranked_matches WHERE match_code = ? LIMIT 1');
+        $st->execute([$code]);
+        $match = $st->fetch();
+        if (!is_array($match) || $match['status'] !== 'waiting') {
+            json_response(['ok' => false, 'error' => '对局不在等待状态'], 400);
+        }
+
+        $matchId = (int) $match['id'];
+        $nowMs = self::nowMs();
+        $total = self::fillBotsIntoMatch($matchId, $nowMs, self::MAX_PLAYERS);
 
         $startMs = $nowMs + self::COUNTDOWN_MS;
         $pdo->prepare("UPDATE ranked_matches SET status = 'countdown', countdown_at_ms = ?, race_start_ms = ?, updated_at = ? WHERE id = ?")
             ->execute([$nowMs, $startMs, utc_now(), $matchId]);
 
-        json_response(['ok' => true, 'players_total' => count($usedSlots), 'race_start_ms' => $startMs]);
+        json_response(['ok' => true, 'players_total' => $total, 'race_start_ms' => $startMs]);
     }
 
     public static function sync(): never
@@ -559,6 +569,8 @@ final class RankedController
 
             $elapsedSec = $raceStart > 0 ? max(0.0, ($nowMs - $raceStart) / 1000.0) : 0.0;
             $trackId = (string) ($hot['track_id'] ?? 'sky_dash');
+            $avgPoints = (int) ($hot['avg_points'] ?? 1000);
+            $matchSeed = (int) ($hot['match_id'] ?? crc32($code));
             $playersOut = [];
             foreach ($hot['roster'] as $r) {
                 $pk = (string) $r['player_key'];
@@ -566,18 +578,22 @@ final class RankedController
                 $isBot = !empty($r['is_bot']);
                 $startX = ($slot - 2) * 2.4;
                 if ($isBot) {
-                    $seed = crc32($pk);
-                    $baseSpeed = 6.9 + (($seed % 18) * 0.11);
-                    $z = max($goalZ, -($elapsedSec * $baseSpeed));
-                    $bProg = max(0.0, min(1.0, (-$z) / abs($goalZ)));
                     $botFin = (int) ($hot['bot_fin'][$pk] ?? 0);
-                    if ($z <= $goalZ + 0.5 && $botFin === 0) {
-                        return null; // AI 首次冲线，回落写入
+                    $sim = RankedTracks::simulateBotPose($trackId, $pk, $slot, $elapsedSec, $avgPoints, $matchSeed);
+                    if ($sim['finished'] && $botFin === 0) {
+                        return null; // AI 首次冲线，回落写入 SQLite 并检查是否全员冲线
                     }
-                    $bx = $startX * max(0.2, 1.0 - $bProg) + sin($elapsedSec * 1.6 + $slot) * 1.4;
-                    $by = ($z < -85 && $trackId === 'sky_dash') ? 6.8 : (($z < -35 && $trackId === 'star_circuit') ? 5.8 : 0.7);
-                    $bAnim = $botFin === 0 ? (fmod($elapsedSec + $slot, 2.5) < 0.35 ? 'jump' : 'walk') : 'idle';
-                    $pose = ['x' => round($bx, 2), 'y' => round($by, 2), 'z' => round($z, 2), 'vx' => 0.0, 'vz' => $botFin === 0 ? round(-$baseSpeed, 2) : 0.0, 'yaw' => 0.0, 'anim' => $bAnim, 'progress' => round($bProg, 4), 'finished_at_ms' => $botFin];
+                    $pose = [
+                        'x' => $sim['x'],
+                        'y' => $sim['y'],
+                        'z' => $sim['z'],
+                        'vx' => $sim['vx'],
+                        'vz' => $sim['vz'],
+                        'yaw' => $sim['yaw'],
+                        'anim' => $sim['anim'],
+                        'progress' => $sim['progress'],
+                        'finished_at_ms' => $botFin,
+                    ];
                 } else {
                     $pose = $hot['poses'][$pk] ?? ['x' => $startX, 'y' => 0.8, 'z' => 0.0, 'vx' => 0.0, 'vz' => 0.0, 'yaw' => 0.0, 'anim' => 'idle', 'progress' => 0.0, 'finished_at_ms' => 0];
                 }
@@ -627,6 +643,7 @@ final class RankedController
                 'min_players' => (int) ($hot['min_players'] ?? 2),
                 'auto_start_left_ms' => null,
                 'countdown_left_ms' => 0,
+                'race_elapsed_ms' => $raceStart > 0 ? max(0, $nowMs - $raceStart) : 0,
                 'race_left_ms' => max(0, $raceEnd - $nowMs),
                 'server_ms' => $nowMs,
                 'players' => $playersOut,
@@ -662,22 +679,24 @@ final class RankedController
             $raceStart = (int) $match['race_start_ms'];
             $raceEnd = (int) $match['race_end_ms'];
 
-            // 1. 等待阶段检查人数与自动开赛倒计时
+            // 1. 等待阶段：默认等 5 秒，5 秒内匹配到真人就真人，满 5 秒自动补 AI 到 5 人并立刻发令
             if ($status === 'waiting') {
                 $pdo->prepare('UPDATE ranked_match_players SET last_seen_ms = ? WHERE match_id = ? AND player_key = ?')
                     ->execute([$nowMs, $matchId, $ident['player_key']]);
                 $pdo->prepare('DELETE FROM ranked_match_players WHERE match_id = ? AND is_bot = 0 AND last_seen_ms < ?')
                     ->execute([$matchId, $nowMs - self::STALE_MS]);
                 $cnt = (int) $pdo->query("SELECT COUNT(*) FROM ranked_match_players WHERE match_id = {$matchId}")->fetchColumn();
-                if ($cnt >= self::MIN_PLAYERS && $countdownAt > 0 && $nowMs >= $countdownAt) {
+                if ($cnt >= self::MAX_PLAYERS) {
                     $status = 'countdown';
                     $raceStart = $nowMs + self::COUNTDOWN_MS;
                     $pdo->prepare("UPDATE ranked_matches SET status = 'countdown', race_start_ms = ?, updated_at = ? WHERE id = ?")
                         ->execute([$raceStart, utc_now(), $matchId]);
-                } elseif ($cnt < self::MIN_PLAYERS && $countdownAt > 0) {
-                    $countdownAt = 0;
-                    $pdo->prepare('UPDATE ranked_matches SET countdown_at_ms = 0, updated_at = ? WHERE id = ?')
-                        ->execute([utc_now(), $matchId]);
+                } elseif ($cnt >= 1 && $countdownAt > 0 && $nowMs >= $countdownAt) {
+                    self::fillBotsIntoMatch($matchId, $nowMs, self::MAX_PLAYERS);
+                    $status = 'countdown';
+                    $raceStart = $nowMs + self::COUNTDOWN_MS;
+                    $pdo->prepare("UPDATE ranked_matches SET status = 'countdown', race_start_ms = ?, updated_at = ? WHERE id = ?")
+                        ->execute([$raceStart, utc_now(), $matchId]);
                 }
             }
 
@@ -729,10 +748,32 @@ final class RankedController
                  FROM ranked_match_players WHERE match_id = {$matchId} ORDER BY slot_idx ASC"
             )->fetchAll();
 
+            // 计算本局真人平均段位分（供 AI 速度按段位自适应）
+            $seasonId = (int) $match['season_id'];
+            $avgPoints = (int) ($hot['avg_points'] ?? 0);
+            if ($avgPoints <= 0) {
+                $ptsSum = 0;
+                $ptsCnt = 0;
+                $ptSt = $pdo->prepare('SELECT points FROM ranked_profiles WHERE season_id = ? AND user_id = ? LIMIT 1');
+                foreach ($rows as $rr) {
+                    if ((int) $rr['is_bot'] === 0) {
+                        $uPts = 1000;
+                        if ($rr['user_id'] !== null) {
+                            $ptSt->execute([$seasonId, (int) $rr['user_id']]);
+                            $val = $ptSt->fetchColumn();
+                            if ($val !== false) $uPts = (int) $val;
+                        }
+                        $ptsSum += $uPts;
+                        $ptsCnt++;
+                    }
+                }
+                $avgPoints = $ptsCnt > 0 ? (int) round($ptsSum / $ptsCnt) : 1000;
+            }
+
             $elapsedSec = ($status === 'racing' && $raceStart > 0) ? max(0.0, ($nowMs - $raceStart) / 1000.0) : 0.0;
             $playersOut = [];
             $firstFinishMs = 0;
-            $allHumansFinished = true;
+            $allRacersFinished = (count($rows) > 0);
             $humanCount = 0;
 
             foreach ($rows as $r) {
@@ -741,31 +782,32 @@ final class RankedController
                 $isBot = (int) $r['is_bot'] === 1;
                 $startX = ($slot - 2) * 2.4;
                 $av = json_decode((string) $r['avatar_json'], true) ?: default_avatar();
+                if ($isBot) {
+                    if (($av['accessory'] ?? 'none') === 'crown') $av['accessory'] = 'none';
+                } else {
+                    $av = effective_user_avatar($av, $r['user_id'] !== null ? (int) $r['user_id'] : null);
+                }
 
                 if ($isBot) {
-                    // 确定性 AI 蛋仔赛跑轨迹（全员看到一致画面，带轻微蛇形与跳跃）
-                    $seed = crc32($pk);
-                    $baseSpeed = 6.9 + (($seed % 18) * 0.11); // 6.9 ~ 8.8 m/s，真人可凭借技巧和翻滚取胜
-                    $z = ($status === 'racing' || $status === 'finished')
-                        ? max($goalZ, -($elapsedSec * $baseSpeed))
-                        : 0.0;
-                    $prog = max(0.0, min(1.0, (-$z) / abs($goalZ)));
+                    $sim = RankedTracks::simulateBotPose((string) $track['id'], $pk, $slot, ($status === 'racing' || $status === 'finished') ? $elapsedSec : 0.0, $avgPoints, $matchId);
                     $botFinMs = (int) $r['finished_at_ms'];
-                    if ($status === 'racing' && $z <= $goalZ + 0.5 && $botFinMs === 0) {
-                        $botFinMs = $raceStart + (int) round((abs($goalZ) / $baseSpeed) * 1000);
+                    if ($status === 'racing' && $sim['finished'] && $botFinMs === 0) {
+                        $botFinMs = $nowMs;
                         $pdo->prepare('UPDATE ranked_match_players SET finished_at_ms = ?, progress = 1.0 WHERE match_id = ? AND player_key = ? AND finished_at_ms = 0')
                             ->execute([$botFinMs, $matchId, $pk]);
                     }
-                    $bx = $startX * max(0.2, 1.0 - $prog) + sin($elapsedSec * 1.6 + $slot) * 1.4;
-                    $by = ($z < -85 && $track['id'] === 'sky_dash') ? 6.8 : (($z < -35 && $track['id'] === 'star_circuit') ? 5.8 : 0.7);
-                    $anim = ($status === 'racing' && $botFinMs === 0) ? (fmod($elapsedSec + $slot, 2.5) < 0.35 ? 'jump' : 'walk') : 'idle';
+                    if ($botFinMs === 0) {
+                        $allRacersFinished = false;
+                    }
                     $pose = [
-                        'x' => round($bx, 2),
-                        'y' => round($by, 2),
-                        'z' => round($z, 2),
-                        'yaw' => 0.0,
-                        'anim' => $anim,
-                        'progress' => round($prog, 4),
+                        'x' => $sim['x'],
+                        'y' => $sim['y'],
+                        'z' => $sim['z'],
+                        'vx' => $sim['vx'],
+                        'vz' => $sim['vz'],
+                        'yaw' => $sim['yaw'],
+                        'anim' => $sim['anim'],
+                        'progress' => $sim['progress'],
                         'finished_at_ms' => $botFinMs,
                     ];
                 } else {
@@ -774,6 +816,8 @@ final class RankedController
                         'x' => $startX,
                         'y' => 0.8,
                         'z' => 0.0,
+                        'vx' => 0.0,
+                        'vz' => 0.0,
                         'yaw' => 0.0,
                         'anim' => 'idle',
                         'progress' => (float) $r['progress'],
@@ -783,7 +827,7 @@ final class RankedController
                     $finMs = max((int) $r['finished_at_ms'], (int) ($p['finished_at_ms'] ?? 0));
                     $p['finished_at_ms'] = $finMs;
                     if ($finMs === 0 && ($nowMs - (int) ($p['last_seen_ms'] ?? $nowMs)) < self::STALE_MS) {
-                        $allHumansFinished = false;
+                        $allRacersFinished = false;
                     }
                     $pose = $p;
                 }
@@ -802,6 +846,8 @@ final class RankedController
                     'x' => (float) $pose['x'],
                     'y' => (float) $pose['y'],
                     'z' => (float) $pose['z'],
+                    'vx' => (float) ($pose['vx'] ?? 0.0),
+                    'vz' => (float) ($pose['vz'] ?? 0.0),
                     'yaw' => (float) $pose['yaw'],
                     'anim' => (string) $pose['anim'],
                     'progress' => (float) $pose['progress'],
@@ -829,7 +875,7 @@ final class RankedController
             }
             unset($po);
 
-            // 6. 关门倒计时 & 自动结算
+            // 6. 关门倒计时 & 自动结算（允许提前冲线的玩家观战其余选手直到全员冲线或关门倒计时结束）
             if ($status === 'racing') {
                 if ($firstFinishMs > 0) {
                     $closeAt = $firstFinishMs + self::POST_FIRST_FINISH_MS;
@@ -838,7 +884,7 @@ final class RankedController
                         $pdo->prepare('UPDATE ranked_matches SET race_end_ms = ? WHERE id = ?')->execute([$raceEnd, $matchId]);
                     }
                 }
-                $shouldFinish = ($humanCount > 0 && $allHumansFinished) || ($raceEnd > 0 && $nowMs >= $raceEnd);
+                $shouldFinish = $allRacersFinished || ($raceEnd > 0 && $nowMs >= $raceEnd);
                 if ($shouldFinish) {
                     $status = 'finished';
                     $playersOut = self::settleMatch($match, $playersOut, $humanCount, $nowMs);
@@ -846,6 +892,8 @@ final class RankedController
             }
 
             // 同步热元数据供零 SQLite 极速通道复用
+            $hot['match_id'] = $matchId;
+            $hot['avg_points'] = $avgPoints;
             $hot['status'] = $status;
             $hot['track_id'] = (string) $match['track_id'];
             $hot['track_name'] = (string) $track['name'];
@@ -854,13 +902,22 @@ final class RankedController
             $hot['race_end_ms'] = $raceEnd;
             $hot['max_players'] = (int) $match['max_players'];
             $hot['min_players'] = (int) $match['min_players'];
-            $hot['roster'] = array_map(static fn(array $r): array => [
-                'player_key' => (string) $r['player_key'],
-                'display_name' => (string) $r['display_name'],
-                'avatar' => json_decode((string) $r['avatar_json'], true) ?: default_avatar(),
-                'is_bot' => ((int) $r['is_bot'] === 1),
-                'slot_idx' => (int) $r['slot_idx'],
-            ], $rows);
+            $hot['roster'] = array_map(static function (array $r): array {
+                $isB = ((int) $r['is_bot'] === 1);
+                $av = json_decode((string) $r['avatar_json'], true) ?: default_avatar();
+                if ($isB) {
+                    if (($av['accessory'] ?? 'none') === 'crown') $av['accessory'] = 'none';
+                } else {
+                    $av = effective_user_avatar($av, $r['user_id'] !== null ? (int) $r['user_id'] : null);
+                }
+                return [
+                    'player_key' => (string) $r['player_key'],
+                    'display_name' => (string) $r['display_name'],
+                    'avatar' => $av,
+                    'is_bot' => $isB,
+                    'slot_idx' => (int) $r['slot_idx'],
+                ];
+            }, $rows);
             $hot['bot_fin'] = [];
             foreach ($playersOut as $po) {
                 if (!empty($po['is_bot']) && (int) $po['finished_at_ms'] > 0) {
@@ -886,6 +943,7 @@ final class RankedController
                 'min_players' => (int) $match['min_players'],
                 'auto_start_left_ms' => $autoStartLeftMs,
                 'countdown_left_ms' => $countdownLeftMs,
+                'race_elapsed_ms' => ($status === 'racing' && $raceStart > 0) ? max(0, $nowMs - $raceStart) : 0,
                 'race_left_ms' => $raceLeftMs,
                 'server_ms' => $nowMs,
                 'players' => $playersOut,

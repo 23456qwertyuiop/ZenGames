@@ -15,11 +15,25 @@ if (bootEl) {
   const cdNum = document.getElementById('rk-countdown-num');
   const touchRoot = document.getElementById('rk-touch-controls');
   const rollBtn = document.getElementById('rk-roll-btn');
-
   const showcaseHost = document.getElementById('rk-3d-showcase');
+  const specBar = document.getElementById('rk-spectate-bar');
+  const specNameEl = document.getElementById('rk-spec-name');
+
+  const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
+  const isMobileLike = isTouch || window.innerWidth <= 900 || navigator.userAgent.includes('ZenGamesApp');
 
   let showcase = null;
   let runtime = null;
+  let matchCode = '';
+  let selfKey = '';
+  let syncTimer = 0;
+  let syncInFlight = false;
+  let lastStatus = '';
+  let finishedLocal = false;
+  let pseudoFs = false;
+  let autoFsDone = false;
+  let spectateKey = null;
+  let latestPlayers = [];
 
   function mountShowcase() {
     if (!showcaseHost || showcase) return;
@@ -31,13 +45,6 @@ if (bootEl) {
     showcase = null;
   }
   mountShowcase();
-  let matchCode = '';
-  let selfKey = '';
-  let syncTimer = 0;
-  let syncInFlight = false;
-  let lastStatus = '';
-  let finishedLocal = false;
-  let pseudoFs = false;
 
   async function apiPost(url, body = {}) {
     const res = await fetch(url, {
@@ -97,6 +104,36 @@ if (bootEl) {
     } catch (_) {}
   }
 
+  // ---------- 个人冲线后的观战视角管理 ----------
+  function getSpectateCandidates() {
+    const others = latestPlayers.filter((p) => p.player_key !== selfKey);
+    const active = others.filter((p) => !(p.finished_at_ms > 0));
+    return active.length > 0 ? active : others;
+  }
+
+  function updateSpectate(step = 0) {
+    if (!runtime || !finishedLocal) return;
+    const cands = getSpectateCandidates();
+    if (cands.length === 0) {
+      spectateKey = null;
+      runtime.setSpectateTarget(null);
+      if (specBar) specBar.hidden = true;
+      return;
+    }
+    let idx = cands.findIndex((p) => p.player_key === spectateKey);
+    if (idx === -1) idx = 0;
+    else if (step !== 0) idx = (idx + step + cands.length) % cands.length;
+
+    const target = cands[idx];
+    spectateKey = target.player_key;
+    runtime.setSpectateTarget(spectateKey);
+    if (specBar) specBar.hidden = false;
+    if (specNameEl) {
+      const pct = target.finished_at_ms > 0 ? '已冲线' : `${Math.round((target.progress || 0) * 100)}%`;
+      specNameEl.textContent = `观战：${target.display_name}（${pct}）`;
+    }
+  }
+
   function stopArena(leaveServer = true) {
     if (syncTimer) {
       window.clearInterval(syncTimer);
@@ -109,39 +146,45 @@ if (bootEl) {
       runtime.destroy();
       runtime = null;
     }
-    if (pseudoFs) exitFs();
+    if (pseudoFs || document.fullscreenElement) exitFs();
     matchCode = '';
     lastStatus = '';
     finishedLocal = false;
+    autoFsDone = false;
+    spectateKey = null;
+    latestPlayers = [];
     if (waitOverlay) waitOverlay.hidden = true;
     if (resultOverlay) resultOverlay.hidden = true;
     if (cdBanner) cdBanner.hidden = true;
+    if (specBar) specBar.hidden = true;
     if (arenaShell) arenaShell.hidden = true;
     if (lobbyShell) lobbyShell.hidden = false;
     mountShowcase();
     refreshOverview();
   }
 
-  async function enterQueue(joinCode = '') {
-    const res = await apiPost('/api/ranked/queue', { match_code: joinCode });
+  async function enterQueue() {
+    const res = await apiPost('/api/ranked/queue', {});
     if (!res.ok) {
-      window.ZenGamesUI?.toast(res.error || '匹配失败', true);
+      window.ZenGamesUI?.toast(res.error || '进入失败', true);
       return;
     }
     matchCode = res.state.match_code;
     selfKey = res.self_key;
     finishedLocal = false;
+    autoFsDone = false;
+    spectateKey = null;
     lastStatus = '';
 
     unmountShowcase();
     if (lobbyShell) lobbyShell.hidden = true;
     if (arenaShell) arenaShell.hidden = false;
     if (resultOverlay) resultOverlay.hidden = true;
+    if (specBar) specBar.hidden = true;
+    if (touchRoot) touchRoot.hidden = !isTouch;
 
     const trName = document.getElementById('rk-arena-track');
-    const codeEl = document.getElementById('rk-arena-code');
     if (trName) trName.textContent = res.track.name;
-    if (codeEl) codeEl.textContent = matchCode;
 
     if (runtime) runtime.destroy();
     runtime = new ZenRuntime(canvasHost, {
@@ -166,11 +209,13 @@ if (bootEl) {
       },
       onGoal() {
         finishedLocal = true;
-        window.ZenGamesUI?.toast('已冲过巅峰终点线！');
+        runtime?.setMovementLocked(true);
+        if (touchRoot) touchRoot.hidden = true;
+        updateSpectate(0);
+        window.ZenGamesUI?.toast('已冲线，切换观战视角');
       },
     });
 
-    // 按槽位并排站上起跑线
     const startX = ((res.slot_idx || 0) - 2) * 2.4;
     runtime.setSpawnOffset(startX, 0.9, 0);
 
@@ -207,9 +252,16 @@ if (bootEl) {
   function applyState(state) {
     if (!runtime) return;
     const players = state.players || [];
+    latestPlayers = players;
     runtime.syncRemotePlayers(players, selfKey);
 
     const me = players.find((p) => p.player_key === selfKey);
+    if (me && me.finished_at_ms > 0 && !finishedLocal && state.status === 'racing') {
+      finishedLocal = true;
+      runtime.setMovementLocked(true);
+      if (touchRoot) touchRoot.hidden = true;
+    }
+
     const rankEl = document.getElementById('rk-hud-rank');
     const progEl = document.getElementById('rk-hud-prog');
     const timerEl = document.getElementById('rk-hud-timer');
@@ -218,23 +270,18 @@ if (bootEl) {
 
     if (state.status === 'waiting') {
       runtime.setMovementLocked(true);
+      runtime.syncWorldClock(0);
       if (waitOverlay) waitOverlay.hidden = false;
       if (cdBanner) cdBanner.hidden = true;
       if (resultOverlay) resultOverlay.hidden = true;
+      if (specBar) specBar.hidden = true;
 
       const wt = document.getElementById('rk-wait-title');
-      const wc = document.getElementById('rk-wait-code');
-      const ws = document.getElementById('rk-wait-sub');
-      const startBtn = document.getElementById('rk-start-now-btn');
-      if (wt) wt.textContent = `匹配中（${players.length}/${state.max_players}）`;
-      if (wc) wc.textContent = state.match_code;
-      if (startBtn) startBtn.hidden = players.length < state.min_players;
+      const ws = document.getElementById('rk-wait-sec');
+      if (wt) wt.textContent = `${players.length} / ${state.max_players}`;
       if (ws) {
-        if (state.auto_start_left_ms !== null) {
-          ws.textContent = `${Math.ceil(state.auto_start_left_ms / 1000)}s 后自动开赛`;
-        } else {
-          ws.textContent = '2–5 人匹配 · 可等真人或补 AI 开赛';
-        }
+        const left = state.auto_start_left_ms !== null ? Math.max(1, Math.ceil(state.auto_start_left_ms / 1000)) : 5;
+        ws.textContent = `${left}s`;
       }
 
       const slots = document.getElementById('rk-slots-grid');
@@ -249,18 +296,24 @@ if (bootEl) {
             dot.className = 'mp-av-dot';
             dot.style.backgroundColor = (p.avatar && p.avatar.torsoColor) || '#1873d3';
             const nm = document.createElement('span');
-            nm.textContent = p.display_name + (p.is_bot ? ' [AI]' : '');
+            nm.textContent = p.display_name;
             card.append(dot, nm);
           } else {
-            card.textContent = '空位';
+            card.textContent = '—';
           }
           slots.appendChild(card);
         }
       }
-      if (timerEl) timerEl.textContent = '等待';
+      if (timerEl) timerEl.textContent = '--';
     } else if (state.status === 'countdown') {
       runtime.setMovementLocked(true);
+      runtime.syncWorldClock(0);
       if (waitOverlay) waitOverlay.hidden = true;
+      // 手机端开赛自动全屏
+      if (isMobileLike && !autoFsDone) {
+        autoFsDone = true;
+        enterFs();
+      }
       if (cdBanner && cdNum) {
         cdBanner.hidden = false;
         const sec = Math.max(1, Math.ceil((state.countdown_left_ms || 0) / 1000));
@@ -268,8 +321,13 @@ if (bootEl) {
       }
       if (timerEl) timerEl.textContent = '发令';
     } else if (state.status === 'racing') {
+      runtime.syncWorldClock((state.race_elapsed_ms || 0) / 1000);
+      if (isMobileLike && !autoFsDone) {
+        autoFsDone = true;
+        enterFs();
+      }
       if (lastStatus !== 'racing') {
-        runtime.setMovementLocked(false);
+        if (!finishedLocal) runtime.setMovementLocked(false);
         runtime.audio.play('checkpoint');
         if (cdBanner && cdNum) {
           cdBanner.hidden = false;
@@ -278,9 +336,13 @@ if (bootEl) {
         }
       }
       if (waitOverlay) waitOverlay.hidden = true;
+      if (finishedLocal) {
+        updateSpectate(0);
+      }
       if (timerEl) timerEl.textContent = Math.max(0, Math.ceil((state.race_left_ms || 0) / 1000)) + 's';
     } else if (state.status === 'finished') {
       runtime.setMovementLocked(true);
+      runtime.setSpectateTarget(null);
       runtime.releasePointerLock();
       if (syncTimer) {
         window.clearInterval(syncTimer);
@@ -288,6 +350,8 @@ if (bootEl) {
       }
       if (waitOverlay) waitOverlay.hidden = true;
       if (cdBanner) cdBanner.hidden = true;
+      if (specBar) specBar.hidden = true;
+      if (touchRoot) touchRoot.hidden = true;
       if (resultOverlay) resultOverlay.hidden = false;
       const rt = document.getElementById('rk-result-track');
       if (rt) rt.textContent = state.track_name;
@@ -313,7 +377,7 @@ if (bootEl) {
           const delta = document.createElement('strong');
           const d = Number(p.points_delta || 0);
           delta.className = d >= 0 ? 'delta-pos' : 'delta-neg';
-          delta.textContent = p.is_bot ? 'AI' : ((d >= 0 ? '+' : '') + d + '分');
+          delta.textContent = p.is_bot ? '—' : ((d >= 0 ? '+' : '') + d + '分');
           row.append(rk, dot, nm, stTxt, delta);
           list.appendChild(row);
         });
@@ -357,11 +421,21 @@ if (bootEl) {
   exitFsBtn?.addEventListener('click', exitFs);
   document.addEventListener('fullscreenchange', syncFs);
 
+  // 观战视角切换（按钮 + 键盘 A/D/方向键）
+  document.getElementById('rk-spec-prev')?.addEventListener('click', () => updateSpectate(-1));
+  document.getElementById('rk-spec-next')?.addEventListener('click', () => updateSpectate(1));
+  window.addEventListener('keydown', (e) => {
+    if (!finishedLocal || lastStatus !== 'racing') return;
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') updateSpectate(-1);
+    else if (e.code === 'ArrowRight' || e.code === 'KeyD') updateSpectate(1);
+  });
+
   // 虚拟摇杆 + 翻滚 + 跳跃
-  const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
   if (touchRoot) {
     touchRoot.hidden = !isTouch;
-    document.getElementById('rk-touch-btn')?.addEventListener('click', () => { touchRoot.hidden = !touchRoot.hidden; });
+    document.getElementById('rk-touch-btn')?.addEventListener('click', () => {
+      if (!finishedLocal) touchRoot.hidden = !touchRoot.hidden;
+    });
     const joyBase = document.getElementById('rk-joy-base');
     const joyKnob = document.getElementById('rk-joy-knob');
     if (joyBase && joyKnob) {
@@ -410,30 +484,11 @@ if (bootEl) {
   }
 
   // 按钮事件绑定
-  document.getElementById('rk-queue-btn')?.addEventListener('click', () => enterQueue(''));
-  document.getElementById('rk-join-code-form')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const code = document.getElementById('rk-join-code-input')?.value.trim() || '';
-    if (code) enterQueue(code);
-  });
+  document.getElementById('rk-queue-btn')?.addEventListener('click', () => enterQueue());
   document.getElementById('rk-lb-refresh')?.addEventListener('click', refreshOverview);
-  document.getElementById('rk-start-now-btn')?.addEventListener('click', async () => {
-    const r = await apiPost('/api/ranked/start', { match_code: matchCode });
-    if (!r.ok) window.ZenGamesUI?.toast(r.error || '无法开赛', true);
-    else syncTick();
-  });
-  document.getElementById('rk-fill-bots-btn')?.addEventListener('click', async () => {
-    const r = await apiPost('/api/ranked/fill-bots', { match_code: matchCode });
-    if (!r.ok) window.ZenGamesUI?.toast(r.error || '补位失败', true);
-    else syncTick();
-  });
-  document.getElementById('rk-copy-code-btn')?.addEventListener('click', () => {
-    if (!matchCode) return;
-    navigator.clipboard?.writeText(matchCode).then(() => window.ZenGamesUI?.toast('已复制对局码：' + matchCode));
-  });
   document.getElementById('rk-cancel-queue-btn')?.addEventListener('click', () => stopArena(true));
   document.getElementById('rk-exit-btn')?.addEventListener('click', () => stopArena(true));
-  document.getElementById('rk-rematch-btn')?.addEventListener('click', () => { stopArena(false); enterQueue(''); });
+  document.getElementById('rk-rematch-btn')?.addEventListener('click', () => { stopArena(false); enterQueue(); });
   document.getElementById('rk-back-lobby-btn')?.addEventListener('click', () => stopArena(false));
   document.getElementById('rk-cam-btn')?.addEventListener('click', () => {
     const m = runtime?.cycleCameraMode();

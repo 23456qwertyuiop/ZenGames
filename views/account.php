@@ -53,9 +53,10 @@ $av = $user['avatar'];
           </label>
           <label class="field">
             <span>饰品</span>
+            <?php $canCrown = !empty($user['can_wear_crown']); ?>
             <select name="accessory" data-av-bind="accessory">
-              <?php foreach (['none' => '无', 'cap' => '鸭舌帽', 'crown' => '皇冠', 'halo' => '光环', 'backpack' => '背包'] as $ak => $al): ?>
-                <option value="<?= e($ak) ?>"<?= $av['accessory'] === $ak ? ' selected' : '' ?>><?= e($al) ?></option>
+              <?php foreach (['none' => '无', 'cap' => '鸭舌帽', 'crown' => ($canCrown ? '皇冠（第1名专属）' : '皇冠（仅第1名）'), 'halo' => '光环', 'backpack' => '背包'] as $ak => $al): ?>
+                <option value="<?= e($ak) ?>"<?= $av['accessory'] === $ak ? ' selected' : '' ?><?= ($ak === 'crown' && !$canCrown) ? ' disabled' : '' ?>><?= e($al) ?></option>
               <?php endforeach; ?>
             </select>
           </label>

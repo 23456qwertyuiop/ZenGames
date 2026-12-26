@@ -390,6 +390,49 @@ function normalize_avatar(mixed $raw): array
     return $def;
 }
 
+function current_season_champion_user_id(): ?int
+{
+    static $resolved = false;
+    static $champId = null;
+    if ($resolved) {
+        return $champId;
+    }
+    $resolved = true;
+    try {
+        $pdo = db();
+        $sid = $pdo->query('SELECT id FROM ranked_seasons WHERE is_active = 1 ORDER BY id DESC LIMIT 1')->fetchColumn();
+        if ($sid === false) {
+            return null;
+        }
+        $st = $pdo->prepare(
+            'SELECT user_id FROM ranked_profiles WHERE season_id = ? AND matches_played > 0 ORDER BY points DESC, wins DESC, matches_played ASC LIMIT 1'
+        );
+        $st->execute([(int) $sid]);
+        $uid = $st->fetchColumn();
+        $champId = ($uid !== false) ? (int) $uid : null;
+    } catch (Throwable) {
+        $champId = null;
+    }
+    return $champId;
+}
+
+function user_can_wear_crown(?int $userId): bool
+{
+    if ($userId === null || $userId <= 0) {
+        return false;
+    }
+    $champ = current_season_champion_user_id();
+    return $champ !== null && $champ === $userId;
+}
+
+function effective_user_avatar(array $avatar, ?int $userId): array
+{
+    if (($avatar['accessory'] ?? 'none') === 'crown' && !user_can_wear_crown($userId)) {
+        $avatar['accessory'] = 'none';
+    }
+    return $avatar;
+}
+
 function current_user(): ?array
 {
     $uid = $_SESSION['user_id'] ?? null;
@@ -408,7 +451,8 @@ function current_user(): ?array
         $cache[$uidInt] = null;
         return null;
     }
-    $user['avatar'] = normalize_avatar($user['avatar_json'] ?? '{}');
+    $user['can_wear_crown'] = user_can_wear_crown($uidInt);
+    $user['avatar'] = effective_user_avatar(normalize_avatar($user['avatar_json'] ?? '{}'), $uidInt);
     $cache[$uidInt] = $user;
     return $user;
 }

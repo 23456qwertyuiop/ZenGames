@@ -604,6 +604,7 @@ export class ZenRuntime {
     this.rafId = 0;
     this.lastTs = 0;
     this.localAnim = 'idle';
+    this.spectateKey = null;
     this.remotePeers3D = new Map();
     this.remotePeers2D = new Map();
 
@@ -676,6 +677,24 @@ export class ZenRuntime {
     if (locked && this.playerVel) {
       this.playerVel.x = 0;
       this.playerVel.z = 0;
+    }
+  }
+
+  setSpectateTarget(playerKey) {
+    this.spectateKey = playerKey || null;
+    if (this.avatar3D && this.avatar3D.userData.parts) {
+      this.avatar3D.userData.parts.headGroup.visible = (!!this.spectateKey || this.cameraMode !== 'first_person');
+    }
+  }
+
+  syncWorldClock(sec) {
+    if (typeof sec !== 'number' || !Number.isFinite(sec)) return;
+    if (sec <= 0.001) {
+      this.elapsed = 0;
+    } else if (Math.abs(this.elapsed - sec) > 0.16) {
+      this.elapsed = sec;
+    } else {
+      this.elapsed += (sec - this.elapsed) * 0.35;
     }
   }
 
@@ -1271,8 +1290,9 @@ export class ZenRuntime {
       }
     }
 
-    // 4.5 速度外推 + 60fps 平滑插值远端联机/巅峰赛玩家角色（大幅降低体感延迟）
+    // 4.5 速度外推 + 60fps 平滑插值远端联机/巅峰赛玩家角色 + 防穿模推离
     const lerpAlpha = Math.min(1, dt * 16);
+    const peerArr = [];
     this.remotePeers3D.forEach((peer) => {
       peer.extrapAge = Math.min(0.22, (peer.extrapAge || 0) + dt);
       const predX = peer.targetPos.x + (peer.vx || 0) * peer.extrapAge;
@@ -1280,6 +1300,7 @@ export class ZenRuntime {
       peer.group.position.x += (predX - peer.group.position.x) * lerpAlpha;
       peer.group.position.y += (peer.targetPos.y - peer.group.position.y) * lerpAlpha;
       peer.group.position.z += (predZ - peer.group.position.z) * lerpAlpha;
+      peerArr.push(peer);
       let dYaw = peer.targetYaw - peer.group.rotation.y;
       while (dYaw > Math.PI) dYaw -= Math.PI * 2;
       while (dYaw < -Math.PI) dYaw += Math.PI * 2;
@@ -1316,32 +1337,75 @@ export class ZenRuntime {
       }
     });
 
-    // 5. 更新镜头位置（支持第三人称、第一人称、俯视、固定机位）
+    // 远端角色之间防穿模分离
+    const minPeerDist = 0.96;
+    for (let i = 0; i < peerArr.length; i++) {
+      for (let j = i + 1; j < peerArr.length; j++) {
+        const pa = peerArr[i].group.position;
+        const pb = peerArr[j].group.position;
+        if (Math.abs(pa.y - pb.y) > 1.5) continue;
+        const dx = pa.x - pb.x;
+        const dz = pa.z - pb.z;
+        const d = Math.hypot(dx, dz);
+        if (d < minPeerDist) {
+          const nx = d > 0.001 ? dx / d : (i % 2 === 0 ? 1 : -1);
+          const nz = d > 0.001 ? dz / d : 0;
+          const push = (minPeerDist - d) * 0.5;
+          pa.x += nx * push; pa.z += nz * push;
+          pb.x -= nx * push; pb.z -= nz * push;
+        }
+      }
+    }
+
+    // 本地玩家与远端角色柔和碰撞推离（杜绝穿模）
+    if (!this.movementLocked) {
+      for (const peer of peerArr) {
+        const pp = peer.group.position;
+        if (Math.abs(this.playerPos.y - pp.y) > 1.55) continue;
+        const dx = this.playerPos.x - pp.x;
+        const dz = this.playerPos.z - pp.z;
+        const d = Math.hypot(dx, dz);
+        if (d < minPeerDist) {
+          const nx = d > 0.001 ? dx / d : 1;
+          const nz = d > 0.001 ? dz / d : 0;
+          const push = (minPeerDist - d) * 0.65;
+          this.playerPos.x += nx * push;
+          this.playerPos.z += nz * push;
+          this.avatar3D.position.copy(this.playerPos);
+        }
+      }
+    }
+
+    // 5. 更新镜头位置（支持个人冲线后观战其他选手视角 + 第三人称/第一人称/俯视/固定）
+    const specPeer = (this.spectateKey && this.remotePeers3D.has(this.spectateKey))
+      ? this.remotePeers3D.get(this.spectateKey)
+      : null;
+    const focusPos = specPeer ? specPeer.group.position : this.playerPos;
     const camCfg = this.sceneData.camera || {};
     const dist = this.camDistance ?? Number(camCfg.distance ?? 9.5);
     const height = Number(camCfg.height ?? 4.2);
-    if (this.cameraMode === 'first_person') {
-      this.camera.position.set(this.playerPos.x, this.playerPos.y + 1.85, this.playerPos.z);
-      const lookX = this.playerPos.x - Math.sin(this.camYaw) * 8;
-      const lookY = this.playerPos.y + 1.85 - Math.sin(this.camPitch) * 6;
-      const lookZ = this.playerPos.z - Math.cos(this.camYaw) * 8;
+    if (!specPeer && this.cameraMode === 'first_person') {
+      this.camera.position.set(focusPos.x, focusPos.y + 1.85, focusPos.z);
+      const lookX = focusPos.x - Math.sin(this.camYaw) * 8;
+      const lookY = focusPos.y + 1.85 - Math.sin(this.camPitch) * 6;
+      const lookZ = focusPos.z - Math.cos(this.camYaw) * 8;
       this.camera.lookAt(lookX, lookY, lookZ);
     } else if (this.cameraMode === 'top_down') {
-      const target = new THREE.Vector3(this.playerPos.x, this.playerPos.y + 18, this.playerPos.z + 10);
+      const target = new THREE.Vector3(focusPos.x, focusPos.y + 18, focusPos.z + 10);
       this.camera.position.lerp(target, Math.min(1, dt * 8));
-      this.camera.lookAt(this.playerPos.x, this.playerPos.y + 1.0, this.playerPos.z);
+      this.camera.lookAt(focusPos.x, focusPos.y + 1.0, focusPos.z);
     } else if (this.cameraMode === 'fixed') {
       this.camera.position.set(0, 14, 18);
-      this.camera.lookAt(this.playerPos.x, this.playerPos.y + 1.2, this.playerPos.z);
+      this.camera.lookAt(focusPos.x, focusPos.y + 1.2, focusPos.z);
     } else {
-      // third_person 默认第三人称跟随
+      // third_person 默认第三人称跟随（观战时同样支持自由转动视角）
       const desired = new THREE.Vector3(
-        this.playerPos.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist,
-        this.playerPos.y + height + Math.sin(this.camPitch) * dist * 0.6,
-        this.playerPos.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist
+        focusPos.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist,
+        focusPos.y + height + Math.sin(this.camPitch) * dist * 0.6,
+        focusPos.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist
       );
       this.camera.position.lerp(desired, Math.min(1, dt * 10));
-      this.camera.lookAt(this.playerPos.x, this.playerPos.y + 1.5, this.playerPos.z);
+      this.camera.lookAt(focusPos.x, focusPos.y + 1.5, focusPos.z);
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -1749,7 +1813,9 @@ export class ZenRuntime {
     if (this.destroyed) return;
     const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000));
     this.lastTs = ts;
-    this.elapsed += dt;
+    if (!(this.config.lockStart && this.movementLocked && !this.won)) {
+      this.elapsed += dt;
+    }
 
     if (this.mode === '3d') {
       this._step3D(dt);

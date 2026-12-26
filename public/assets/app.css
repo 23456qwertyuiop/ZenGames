@@ -1875,8 +1875,26 @@ body.zg-pseudo-fs {
 .rk-arena-shell[hidden],
 .rk-lobby-shell[hidden],
 .rk-overlay[hidden],
-.rk-countdown-banner[hidden] {
+.rk-countdown-banner[hidden],
+.rk-spectate-bar[hidden] {
   display: none;
+}
+
+.rk-spectate-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 16;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: var(--md-shape-full);
+  background: rgba(20, 28, 36, 0.86);
+  color: #ffffff;
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 .rk-overlay {

@@ -124,7 +124,7 @@ final class WebController
             'embedMode' => (($_GET['embed'] ?? '') === '1'),
             'nav' => 'arcade',
             'extraScripts' => [
-                ['src' => '/assets/engine.js?v=6', 'type' => 'module'],
+                ['src' => '/assets/engine.js?v=7', 'type' => 'module'],
                 ['src' => '/assets/play.js?v=5', 'type' => 'module'],
             ],
         ]);
@@ -193,7 +193,7 @@ final class WebController
             'nav' => 'studio',
             'fullBleed' => true,
             'extraScripts' => [
-                ['src' => '/assets/engine.js?v=6', 'type' => 'module'],
+                ['src' => '/assets/engine.js?v=7', 'type' => 'module'],
                 ['src' => '/assets/studio.js?v=5', 'type' => 'module'],
             ],
         ]);
@@ -230,10 +230,15 @@ final class WebController
             'visorColor' => $_POST['visorColor'] ?? null,
             'accessory' => $_POST['accessory'] ?? null,
         ]);
+        if ($avatar['accessory'] === 'crown' && !user_can_wear_crown((int) $user['id'])) {
+            $avatar['accessory'] = 'none';
+            flash_set('error', '皇冠仅当前赛季第 1 名可佩戴');
+        } else {
+            flash_set('success', '角色外观已保存');
+        }
         $bio = mb_substr(trim((string) ($_POST['bio'] ?? '')), 0, 200);
         db()->prepare('UPDATE users SET avatar_json = ?, bio = ?, updated_at = ? WHERE id = ?')
             ->execute([json_encode($avatar, JSON_UNESCAPED_SLASHES), $bio, utc_now(), (int) $user['id']]);
-        flash_set('success', '统一角色外观与资料已保存');
         redirect_to('/account', 303);
     }
 
